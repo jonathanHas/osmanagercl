@@ -553,7 +553,7 @@ Seasonal order planning with historical Christmas sales comparison.
 Compare two orders side by side, then turn the gap between them into a new draft order.
 - **Two-Order Selection**: Tick any two orders on `/orders`; a bar at the foot of the page offers **Compare**
 - **Four-Way Split**: *Only in A*, *Only in B*, *In both, quantity changed* (with delta), and a collapsed *Identical* list
-- **Sales Sparklines**: Each row carries the sales trend, current stock and ordered quantity from its session's snapshot
+- **Sales Sparklines**: Each row carries the sales trend (with the current stock plotted after the last week), current stock and ordered quantity from its session's snapshot
 - **Mismatch Warnings**: Banners when the two orders are for different suppliers, or snapshot different sales-history windows
 - **Order the Difference** (NEW! 2026-09-09): One click creates a draft holding, per product, what one order has over the other — both directions offered
   - **Case-Aware Rounding**: Shortfalls round up to whole cases; a 25-unit gap on a 12-pack is 3 cases, because part of a case cannot be bought

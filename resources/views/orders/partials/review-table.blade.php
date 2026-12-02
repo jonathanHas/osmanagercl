@@ -2418,6 +2418,24 @@
 
         window.productCharts = window.productCharts || {};
 
+        // Fit a product chart's y axis to everything it currently plots: sales, department
+        // lines, stock points, the average and peak baselines, and any series another
+        // script has added (the Christmas sales toggle). The quantity handler and that
+        // toggle both call this, so the scale never drops a visible series.
+        window.rescaleProductChart = function (chart) {
+            let max = Math.max(chart.$peakValue || 0, chart.$averageUnits || 0, 1);
+            let min = 0;
+            chart.data.datasets.forEach((dataset) => {
+                (dataset.data || []).forEach((value) => {
+                    if (value === null || value === undefined || Number.isNaN(value)) return;
+                    max = Math.max(max, value);
+                    min = Math.min(min, value);
+                });
+            });
+            chart.options.scales.y.min = min < 0 ? min * 1.1 : 0;
+            chart.options.scales.y.max = max > 0 ? max * 1.15 : 10;
+        };
+
         @foreach($cheeseProducts->merge($refrigeratedProducts)->merge($caseProducts)->merge($unitProducts) as $item)
             @php
                 $contextData = $item->context_data ?? [];
@@ -3220,21 +3238,9 @@
                 chart.$afterPct = afterPct;
                 chart.$currentUnits = currentStock;
 
-                const salesDataset = chart.data.datasets.find(dataset => dataset.label === 'Sales');
-                const salesData = salesDataset ? salesDataset.data : [];
-                const salesMax = salesData.reduce((max, value) => {
-                    if (value === null || Number.isNaN(value)) {
-                        return max;
-                    }
-                    return Math.max(max, value);
-                }, 0);
-
-                const averageBaseline = chart.$averageUnits || 0;
-                const axisMax = Math.max(salesMax, currentStock, currentStock + pendingDelivery, afterStock, productPeak, averageBaseline, 1);
-                const axisMin = Math.min(0, currentStock, afterStock);
-
-                chart.options.scales.y.min = axisMin < 0 ? axisMin * 1.1 : 0;
-                chart.options.scales.y.max = axisMax > 0 ? axisMax * 1.15 : 10;
+                // Stock points are already in the datasets, so the shared rescale sees them,
+                // along with any Christmas series the toggle has added.
+                window.rescaleProductChart(chart);
 
                 chart.update('none');
             }

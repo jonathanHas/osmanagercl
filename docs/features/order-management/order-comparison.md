@@ -51,7 +51,9 @@ The selection is capped at two and evicts oldest-first, so ticking a third repla
 | **Identical in both orders** | Collapsed by default — noise against the "what changed?" question |
 
 Each row shows the product name, supplier code, a sales sparkline, current stock and the ordered
-quantity (in cases where the product is case-ordered).
+quantity (in cases where the product is case-ordered). The sparkline also plots the current stock
+as a grey point after the last week, on the same scale as the weekly sales, the way the review
+page's chart does (`<x-sales-sparkline :stock="...">`; hover reads "n units in stock").
 
 Two warning banners appear when relevant: **different suppliers**, and **different sales history
 windows** (each session snapshots its sales history over whatever `sales_history_weeks` was set to
@@ -96,7 +98,7 @@ redirects to it. The delivery date defaults to Order A's.
 The **🎄 Christmas sales** button in the page header (also on the order review page) plots the
 last two Christmases on every product's existing sales chart, in time order from the left: the
 older Christmas's weeks in amber, a gap, the latest Christmas's weeks in red, a gap, then the
-recent weeks the chart already showed, all on the same y-scale, so a product that spikes at
+recent weeks the chart already showed (with its stock point still last), all on the same y-scale, so a product that spikes at
 Christmas stands out at a glance. Under each product a totals
 line reads e.g. `🎄 2024: 8.56 · 2025: 6.66`, or `no sales 2024/2025`. It is off by default, fetched
 only when pressed, and the choice is remembered per browser (`localStorage`), so a buyer who wants
@@ -119,9 +121,14 @@ it in December keeps it and everyone else never sees it.
   `canvas.sales-sparkline[data-product]` (the sparkline component's `product` prop) and the review
   table's `window.productCharts`, and an empty `<div data-christmas-product="{{ $productId }}" hidden>`
   wherever the totals line should appear. The toggle prepends the Christmas columns, shifting the
-  chart's own series (and their per-point style arrays) right by the same count, adds
-  `Christmas <year>` datasets, and restores labels, datasets and y max exactly when switched off;
-  the review table's tooltip callback labels those datasets. The sparkline component's
+  chart's own series (and their per-point style arrays) right by the same count, and adds
+  `Christmas <year>` datasets. Switching off trims those columns from the chart *as it is then*
+  (not a snapshot from when it was switched on), so stock points moved by a quantity change in
+  the meantime survive. The review table's tooltip callback labels those datasets.
+- Scale: the review table exposes `window.rescaleProductChart(chart)`, which fits the y axis to
+  everything currently plotted. Its quantity handler and the toggle both call it, so adjusting an
+  order with the Christmas weeks showing keeps them in scale (before this the handler rescaled
+  from the recent sales and stock only, and the Christmas series jumped off the top). The sparkline component's
   `data-sparkline-width` / `data-sparkline-wide-width` say which widths to switch between.
 - Chart size: the two *Only in* panels are stacked (not side by side) and use
   `<x-sales-sparkline size="lg">` (256px wide, 416px with Christmas on); elsewhere the default
@@ -356,7 +363,7 @@ The feature test does **not** follow the redirect — rendering `orders.show` wo
   rows, sticky bar creating a draft from the picked lines. Sparkline peaks no longer clipped
   (canvas padding, monotone curve) and the hover tooltip moved out of the canvas. Opt-in
   **Christmas sales**: the last two Christmases' weeks plotted to the left of the recent weeks on
-  every chart, here and on the order review page. *Only in* panels stacked with larger charts.
+  every chart, here and on the order review page. *Only in* panels stacked with larger charts that also plot the current stock.
 - **2026-09-09** — Difference orders: both directions, case-aware rounding, copied item metadata,
   supplier and empty-difference guards. Flash messages and `notes` now render on the orders pages
   (neither did before, so redirect messages here — and `duplicate()`'s — arrived silently).

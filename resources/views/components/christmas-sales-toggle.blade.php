@@ -63,23 +63,24 @@ document.addEventListener('DOMContentLoaded', function () {
         return found;
     };
 
-    // Remember what the chart looked like before we touched it, so "off" restores it exactly.
     // Per-point style arrays (point colours, radii) are index-aligned with the labels, so
-    // they are saved and shifted along with the data.
+    // they shift with the data and are trimmed back with it.
     const perIndexKeys = (dataset, length) => Object.keys(dataset).filter((k) => Array.isArray(dataset[k]) && dataset[k].length === length);
-    const base = (chart) => chart.$christmasBase ??= {
-        labels: [...chart.data.labels],
-        datasetCount: chart.data.datasets.length,
-        yMax: chart.options.scales?.y?.max,
-        arrays: chart.data.datasets.map((ds) => Object.fromEntries(perIndexKeys(ds, chart.data.labels.length).map((k) => [k, [...ds[k]]]))),
-    };
+    const isChristmas = (dataset) => String(dataset.label || '').startsWith('Christmas ');
+    const base = (chart) => chart.$christmasBase ??= { yMax: chart.options.scales?.y?.max };
 
+    // Undo extend() on the chart as it is now, not as it was when switched on: the review
+    // page moves its stock points while the toggle is on, and those must survive.
     const restore = (chart) => {
-        const b = base(chart);
-        chart.data.labels = [...b.labels];
-        chart.data.datasets.length = b.datasetCount;
-        b.arrays.forEach((arrays, i) => Object.entries(arrays).forEach(([k, v]) => { chart.data.datasets[i][k] = [...v]; }));
-        if (chart.options.scales?.y) chart.options.scales.y.max = b.yMax;
+        const shift = chart.$christmasShift || 0;
+        if (shift > 0) {
+            chart.data.labels = chart.data.labels.slice(shift);
+            chart.data.datasets.forEach((ds) => (chart.$christmasShifted?.get(ds) || []).forEach((k) => { ds[k] = ds[k].slice(shift); }));
+        }
+        chart.data.datasets = chart.data.datasets.filter((ds) => !isChristmas(ds));
+        chart.$christmasShift = 0;
+        chart.$christmasShifted = null;
+        if (chart.options.scales?.y) chart.options.scales.y.max = base(chart).yMax;
     };
 
     // Prepend, in time order: older Christmas's weeks, gap, latest Christmas's weeks, gap,
@@ -87,7 +88,6 @@ document.addEventListener('DOMContentLoaded', function () {
     // separate them; the existing series shift right by the same number of columns.
     const extend = ({ chart, productId, sparkline }) => {
         restore(chart);
-        const b = base(chart);
         const sales = data.products[productId] || {};
         const labels = [];
         const extra = [];
@@ -118,19 +118,35 @@ document.addEventListener('DOMContentLoaded', function () {
         });
 
         const shift = labels.length;
-        chart.data.datasets.forEach((ds, i) => {
-            Object.entries(b.arrays[i]).forEach(([k, v]) => {
+        const baseLength = chart.data.labels.length;
+        chart.$christmasShifted = new Map();
+        chart.data.datasets.forEach((ds) => {
+            const keys = perIndexKeys(ds, baseLength);
+            chart.$christmasShifted.set(ds, keys);
+            keys.forEach((k) => {
                 // Data gets nulls (nothing drawn there); style arrays repeat their first value.
-                ds[k] = new Array(shift).fill(k === 'data' ? null : v[0]).concat(v);
+                ds[k] = new Array(shift).fill(k === 'data' ? null : ds[k][0]).concat(ds[k]);
             });
         });
+        chart.$christmasShift = shift;
         chart.data.datasets.push(...extra);
-        chart.data.labels = labels.concat(b.labels);
-        // The review chart pins its y max to the recent peak; lift it when Christmas was higher.
+        chart.data.labels = labels.concat(chart.data.labels);
+        fitScale(chart, peak);
+        chart.update('none');
+    };
+
+    // The review chart pins its y axis (the sparkline auto-scales). Where the page offers its
+    // own rescale (review table), use it so quantity changes and this toggle agree; otherwise
+    // lift the pinned max when a Christmas week was higher than the recent peak.
+    const fitScale = (chart, peak) => {
+        if (typeof window.rescaleProductChart === 'function' && !chart.canvas.classList.contains('sales-sparkline')) {
+            window.rescaleProductChart(chart);
+            return;
+        }
+        const b = base(chart);
         if (chart.options.scales?.y && typeof b.yMax === 'number' && peak * 1.15 > b.yMax) {
             chart.options.scales.y.max = peak * 1.15;
         }
-        chart.update('none');
     };
 
     // The sparkline is sized for 8-10 weeks; give the eight extra columns room. The
@@ -173,8 +189,13 @@ document.addEventListener('DOMContentLoaded', function () {
         slots().forEach((slot) => { slot.hidden = true; });
         widenSparklines(false);
         charts().forEach(({ chart }) => {
-            if (!chart.$christmasBase) return;
+            if (!chart.$christmasShift) return;
             restore(chart);
+            // Quantities may have changed while the toggle was on; refit rather than
+            // trusting the max saved when it was switched on.
+            if (typeof window.rescaleProductChart === 'function' && !chart.canvas.classList.contains('sales-sparkline')) {
+                window.rescaleProductChart(chart);
+            }
             chart.update('none');
         });
         label.textContent = 'Christmas sales';

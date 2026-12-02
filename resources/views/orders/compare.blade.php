@@ -283,7 +283,7 @@
                                                     <div class="mt-0.5 text-xs" data-christmas-product="{{ $row['a']->product_id }}" hidden></div>
                                                 </td>
                                                 <td class="px-4 py-2">
-                                                    <x-sales-sparkline :weeks="$row['weeklySales']" :avg="$row['avgWeeklySales']" :product="$row['a']->product_id" size="lg" />
+                                                    <x-sales-sparkline :weeks="$row['weeklySales']" :avg="$row['avgWeeklySales']" :stock="$row['stock']" :product="$row['a']->product_id" size="lg" />
                                                 </td>
                                                 <td class="whitespace-nowrap px-4 py-2 text-right">
                                                     <x-order-compare-stock :stock="$row['stock']" />

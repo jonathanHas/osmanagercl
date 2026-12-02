@@ -2,7 +2,9 @@
 {{-- Tinted to support the trim decision: a declining or flat seller is safer to drop. --}}
 {{-- Each sparkline is scaled to its own peak, so heights are NOT comparable between --}}
 {{-- rows -- the avg caption carries the magnitude the shape alone cannot. --}}
-@props(['weeks' => [], 'avg' => null, 'product' => null, 'size' => 'sm'])
+{{-- With $stock, the current stock is plotted as a grey point after the last week (the --}}
+{{-- review page's convention), so stock reads against weekly sales on one scale. --}}
+@props(['weeks' => [], 'avg' => null, 'product' => null, 'size' => 'sm', 'stock' => null])
 
 @php
     $units = array_map(static fn ($week) => round((float) ($week['units'] ?? 0), 2), $weeks);
@@ -27,6 +29,7 @@
         <div class="relative {{ $height }} {{ $width }}" data-sparkline-width="{{ $width }}" data-sparkline-wide-width="{{ $wideWidth }}">
             <canvas class="sales-sparkline h-full w-full"
                     @if($product !== null) data-product="{{ $product }}" @endif
+                    @if($stock !== null) data-stock="{{ round((float) $stock, 2) }}" @endif
                     data-points="{{ json_encode($units) }}"
                     data-labels="{{ json_encode($labels) }}"
                     data-has-sales="{{ $hasSales ? 1 : 0 }}"></canvas>
@@ -80,15 +83,38 @@ document.addEventListener('DOMContentLoaded', function () {
         const points = JSON.parse(el.dataset.points || '[]');
         const labels = JSON.parse(el.dataset.labels || '[]');
         const hasSales = el.dataset.hasSales === '1';
+        const stock = el.dataset.stock !== undefined ? parseFloat(el.dataset.stock) : null;
 
         // Flat-zero rows still render, as a grey baseline: "no sales" is itself the answer.
         const color = hasSales ? 'rgb(79, 70, 229)' : 'rgb(156, 163, 175)';
+
+        const datasets = [];
+        if (stock !== null) {
+            // One extra column after the last week holds the stock point; the sales
+            // line gets null there so it stops at the last week.
+            labels.push('Current stock');
+            points.push(null);
+            datasets.push({
+                label: 'Current stock',
+                data: labels.map((_, i) => i === labels.length - 1 ? stock : null),
+                showLine: false,
+                pointRadius: 3.5,
+                pointHoverRadius: 5,
+                pointBackgroundColor: 'rgb(100, 116, 139)',
+                pointBorderColor: 'white',
+                pointBorderWidth: 1,
+                borderColor: 'transparent',
+                clip: false,
+                order: 0,
+            });
+        }
 
         new Chart(el, {
             type: 'line',
             data: {
                 labels: labels,
-                datasets: [{
+                datasets: datasets.concat([{
+                    label: 'Sales',
                     data: points,
                     borderColor: color,
                     backgroundColor: hasSales ? 'rgba(79, 70, 229, 0.12)' : 'rgba(156, 163, 175, 0.1)',
@@ -101,7 +127,9 @@ document.addEventListener('DOMContentLoaded', function () {
                     pointRadius: 0,
                     pointHoverRadius: 3,
                     pointHoverBackgroundColor: color,
-                }],
+                    spanGaps: false,
+                    order: 1,
+                }]),
             },
             options: {
                 responsive: true,
@@ -109,7 +137,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 animation: false,
                 // Chart.js draws the peak on the chart-area edge, so without
                 // padding the top half of the stroke was cut off flat.
-                layout: { padding: { top: 3, bottom: 2, left: 1, right: 1 } },
+                // Room for the stroke at the peak and for the stock point's radius at the right edge.
+                layout: { padding: { top: 4, bottom: 4, left: 1, right: 4 } },
                 interaction: { intersect: false, mode: 'index' },
                 plugins: {
                     legend: { display: false },
@@ -118,6 +147,10 @@ document.addEventListener('DOMContentLoaded', function () {
                         external: externalTooltip,
                         callbacks: {
                             label: function (context) {
+                                if (context.parsed.y === null) return null;
+                                if (context.dataset.label === 'Current stock') {
+                                    return context.parsed.y.toFixed(1) + ' units in stock';
+                                }
                                 return context.parsed.y.toFixed(1) + ' units';
                             },
                         },

@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Compare Orders: sales sparkline peaks were cut off flat at the top of the chart, and the hover tooltip was clipped inside the tiny chart so the date could not be read. The tooltip now floats above the chart.
-- Compare Orders: the *Only in Order A* / *Only in Order B* panels are stacked instead of side by side, with charts more than twice the size.
+- Compare Orders: the *Only in Order A* / *Only in Order B* panels are stacked instead of side by side, with charts more than twice the size that now also plot the current stock as a grey point after the last week, as the review page does.
+- Order review: adjusting a quantity while Christmas sales are showing no longer rescales the chart to the recent weeks only.
 
 ### Changed
 
