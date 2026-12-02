@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **📋 Compare Orders: pick lines from both orders** (2026-12-02)
+  - Every row on `/orders/compare` has a checkbox; on "quantity changed" rows tick the Order A or the Order B quantity. A sticky bar totals the picked lines and **Create draft order from picked lines** makes one draft from them, each line at the quantity of the order it came from.
+- **🎄 Christmas sales, on request** (2026-12-02)
+  - A **Christmas sales** button on the order review page and on Compare Orders plots the last two Christmases on every product's sales chart, in time order from the left: the older year's three weeks in amber, a gap, the latest year's in red, a gap, then the recent weeks, on the same scale, so Christmas spikes are obvious. A totals line per year also appears under each product. Off by default, loaded only when pressed, remembered per browser. Read-only: it does not change suggestions.
+
+### Fixed
+
+- Compare Orders: sales sparkline peaks were cut off flat at the top of the chart, and the hover tooltip was clipped inside the tiny chart so the date could not be read. The tooltip now floats above the chart.
+- Compare Orders: the *Only in Order A* / *Only in Order B* panels are stacked instead of side by side, with charts more than twice the size.
+
+### Changed
+
+- **🏷️ Label area tidied up** (2026-12-02)
+  - Office: Labels moved to **Operations** in the sidebar. The hub page is gone; `/labels` opens the tab with work waiting. One tab row on every label page: Shelf Labels (A4), Zebra Labels, Translated Labels, Fruit & veg signs, with a count badge for each queue.
+  - Translated Labels is its own tab (it was a sub-tab of Zebra Labels) and the separate photo-card history page is removed.
+  - "Fruit & Vegetable Labels" is now **Fruit & veg signs** and carries the same tabs.
+  - Shop mode: the shelf tab reads "Shelf labels (A4)".
+
+### Removed
+
+- Label experiments: Camera Test v1 and v2, the old Label Translation History and review pages, and the `labels.test-print` / `labels.save-zpl` endpoints.
+
+### Added
+
 - **🚚 Late deliveries counted once as incoming stock** (2026-10-28)
   - A delivery ticked **Include in Orders** (invoice in, goods not yet arrived) is now counted by the next order for its supplier and then unticked, so it no longer reduces every later order (deliveries are never marked completed in practice). Regenerating that order still counts it; tick it again to count it in another order
   - `/orders/create` shows an amber note listing the ticked deliveries for the selected supplier; every order review layout shows a blue "Incoming stock counted in this order" note with units still to arrive; the delivery page shows "Counted as incoming stock in order #N"

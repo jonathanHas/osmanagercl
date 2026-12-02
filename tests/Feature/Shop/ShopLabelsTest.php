@@ -399,31 +399,27 @@ class ShopLabelsTest extends TestCase
     }
 
     /**
-     * hub() summed an array that already contained its own 'total', so the count
-     * on the label hub was double the real queue.
+     * The hub once summed an array that already contained its own 'total', so the
+     * count was double the real queue. The hub page is gone; the count now shows
+     * as the badge on the Shelf Labels tab of the office label nav.
      */
-    public function test_office_hub_counts_the_queue_once(): void
+    public function test_office_label_nav_counts_the_queue_once(): void
     {
         LabelLog::logPriceUpdate(self::OAT);
 
-        // hub() counts ProductTranslation, which hardcodes the mysql connection;
-        // point it at its own in-memory database so the page can render here.
-        Config::set('database.connections.mysql', [
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
-        DB::purge('mysql');
-        DB::connection('mysql')->getSchemaBuilder()->create('product_translations', function (Blueprint $table) {
-            $table->id();
-        });
+        $this->actingAs($this->manager());
 
-        $response = $this->actingAs($this->manager())
+        $nav = $this->view('labels._nav', ['current' => 'shelf']);
+
+        $nav->assertSee('1 product needing labels');
+        $nav->assertDontSee('2 products');
+    }
+
+    public function test_office_label_area_opens_on_shelf_labels(): void
+    {
+        $this->actingAs($this->manager())
             ->get(route('labels.index'))
-            ->assertOk();
-
-        $response->assertSee('1 product needing labels');
-        $response->assertDontSee('2 products');
+            ->assertRedirect(route('labels.shelf-labels'));
     }
 
     public function test_dismissals_do_not_appear_as_recent_prints(): void

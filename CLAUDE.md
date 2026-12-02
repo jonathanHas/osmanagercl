@@ -157,7 +157,7 @@ For a complete list of all features with detailed descriptions, see **[Features 
 
 **Order Management**
 - Order Generation (sales-driven suggestions, coverage windows, category overrides)
-- Order Comparison & Difference Orders (compare two orders, order the gap between them)
+- Order Comparison & Difference Orders (compare two orders, order the gap between them, or pick lines from both into a new draft; opt-in 🎄 Christmas sales line here and on order review)
 - Christmas Comparison (seasonal ordering against historical Christmas sales)
 - Order Review & Adjustment (inline editing, priority filtering, CSV export)
 
@@ -261,7 +261,7 @@ php artisan optimize:clear     # Clear caches
 - **Customer Accounts**: [Customer Statements & Receivables](./docs/features/customer-statements.md) - Invoicing, payment matching, statements, aged debtors
 - **Staff Procedures**: [Staff Procedures (SOPs) from BookStack](./docs/features/sops-bookstack.md) - Help button per screen, `screen` tag, caching, image proxy, owner setup in BookStack
 - **Customer Requests**: [Customer Requests](./docs/features/customer-requests.md) - Public board, login-gated writes, line status lifecycle, delivery put-aside flag
-- **Order Comparison**: [Order Comparison & Difference Orders](./docs/features/order-management/order-comparison.md) - Comparing two orders, and creating an order from the difference
+- **Order Comparison**: [Order Comparison & Difference Orders](./docs/features/order-management/order-comparison.md) - Comparing two orders, creating an order from the difference, or from lines picked off both
 - **Dynamis Pricing**: [Dynamis Invoice Pricing](./docs/features/dynamis-pricing.md) - PDF parser, guide RRP formula (PHP + mirrored in the office page's JS and the Shop screen's `dynamis-pricing.js`), box counts, `FruitVegPriceService` as the one F&V till price write
 - **Electricity**: [Electricity](./docs/features/electricity.md) - Neutral bill shape, `FlogasBillParser` quirks, checks, how monthly kWh and cost are derived, adding a provider parser
 - **Udea Pallet Space**: [Udea Pallet Volumes](./docs/features/udea-pallet-volumes.md) - Basket-only data source, sync page, order-page pallet fill

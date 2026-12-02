@@ -15,6 +15,7 @@
                 @endif
             </div>
             <div class="flex flex-wrap gap-2 justify-end">
+                <x-christmas-sales-toggle :urls="[route('orders.christmas-sales', $order)]" class="rounded-lg font-medium" />
                 <a href="{{ route('orders.layout-a2', $order) }}" class="inline-flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 hover:bg-gray-50 rounded-lg font-medium text-sm transition">
                     Layout A2
                 </a>

@@ -18,7 +18,7 @@
                 </span>
             </h2>
             <a href="{{ route('deliveries.show', $delivery) }}" class="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">Delivery docket</a>
-            <a href="{{ route('fruit-veg.labels') }}" class="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">Label queue</a>
+            <a href="{{ route('fruit-veg.labels') }}" class="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">Fruit &amp; veg signs</a>
         </div>
     </x-slot>
 

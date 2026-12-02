@@ -179,7 +179,20 @@ This ensures:
 
 ## User Interface
 
-### Label Area Dashboard (`/labels`)
+### Office label area (updated 2026-12-02)
+
+Sidebar: **Operations > Labels**. One row of tabs (`resources/views/labels/_nav.blade.php`) sits on every label page, with an amber badge for what is waiting to print:
+
+| Tab | URL | What it is |
+|---|---|---|
+| Shelf Labels (A4) | `/labels/shelf-labels` | The shelf-label queue, printed on A4 sheets |
+| Zebra Labels | `/labels/zebra` | Uploaded ZebraDesigner labels (barcoded veg bags, standalone labels); upload and manage under `/labels/zebra/manage` |
+| Translated Labels | `/labels/zebra?view=translations` | Saved ingredient translations; **New Translation** opens `/labels/translate` |
+| Fruit & veg signs | `/fruit-veg/labels` | A4 price signs for loose produce (own queue, `veg_print_queue`; needs `fruit_veg.operate`) |
+
+`/labels` has no page of its own: it redirects to Shelf Labels, or to Fruit & veg signs when only signs are waiting. The partial reads the two queue counts itself, so any page that includes it gets the badges.
+
+### Shelf Labels page (`/labels/shelf-labels`)
 - **Scanner-Optimized Layout**: Prominent "Scan to Label" button in page header for immediate access
 - **Compact stats**: Streamlined display showing products needing labels, recent prints, A4 sheets needed
 - **Template selector**: Choose label layout and dimensions (simplified display)

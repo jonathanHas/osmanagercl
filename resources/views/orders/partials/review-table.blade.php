@@ -655,6 +655,7 @@
                                 <div class="text-sm text-gray-500">
                                     Code: {{ $product->CODE ?? 'N/A' }}@if($caseUnits > 1) • {{ rtrim(rtrim(number_format($caseUnits, 2), '0'), '.') }} units/case @endif
                                 </div>
+                                <div class="text-xs" data-christmas-product="{{ $item->product_id }}" hidden></div>
                                 @include('orders.partials.udea-case-badge', [
                                     'udeaCard' => ($caseUnits == 1 && $supplierCode) ? ($udeaCards[(string) $supplierCode] ?? null) : null,
                                     'udeaCode' => $supplierCode,
@@ -1160,6 +1161,7 @@
                                 <div class="text-sm text-gray-500">
                                     Code: {{ $product->CODE ?? 'N/A' }}@if($caseUnits > 1) • {{ rtrim(rtrim(number_format($caseUnits, 2), '0'), '.') }} units/case @endif
                                 </div>
+                                <div class="text-xs" data-christmas-product="{{ $item->product_id }}" hidden></div>
                                 @include('orders.partials.udea-case-badge', [
                                     'udeaCard' => ($caseUnits == 1 && $supplierCode) ? ($udeaCards[(string) $supplierCode] ?? null) : null,
                                     'udeaCode' => $supplierCode,
@@ -1577,6 +1579,7 @@
                                 <div class="text-sm text-gray-500">
                                     Code: {{ $product->CODE ?? 'N/A' }}@if($caseUnits > 1) • {{ rtrim(rtrim(number_format($caseUnits, 2), '0'), '.') }} units/case @endif
                                 </div>
+                                <div class="text-xs" data-christmas-product="{{ $item->product_id }}" hidden></div>
                                 @include('orders.partials.udea-case-badge', [
                                     'udeaCard' => ($caseUnits == 1 && $supplierCode) ? ($udeaCards[(string) $supplierCode] ?? null) : null,
                                     'udeaCode' => $supplierCode,
@@ -1994,6 +1997,7 @@
                                 <div class="text-sm text-gray-500">
                                     Code: {{ $product->CODE ?? 'N/A' }}@if($caseUnits > 1) • {{ rtrim(rtrim(number_format($caseUnits, 2), '0'), '.') }} units/case @endif
                                 </div>
+                                <div class="text-xs" data-christmas-product="{{ $item->product_id }}" hidden></div>
                                 @include('orders.partials.udea-case-badge', [
                                     'udeaCard' => ($caseUnits == 1 && $supplierCode) ? ($udeaCards[(string) $supplierCode] ?? null) : null,
                                     'udeaCode' => $supplierCode,
@@ -2711,6 +2715,13 @@
                                 displayColors: false,
                                 callbacks: {
                                     label: function(context) {
+                                        // Series the Christmas sales toggle appends (christmas-sales-toggle component).
+                                        if (String(context.dataset.label || '').startsWith('Christmas ')) {
+                                            if (context.parsed.y === null || Number.isNaN(context.parsed.y)) {
+                                                return null;
+                                            }
+                                            return `🎄 ${context.dataset.label} · ${context.parsed.y.toFixed(1)} units`;
+                                        }
                                         if (context.dataset.label === 'Average weekly') {
                                             if (Number.isNaN(context.parsed.y)) {
                                                 return null;

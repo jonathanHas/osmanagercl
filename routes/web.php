@@ -474,19 +474,9 @@ Route::middleware('auth')->group(function () {
     // Barcode scanner test page
     Route::get('/labels/barcode-scan-test', fn () => view('labels.barcode-scan-test'))->name('labels.barcode-scan-test')->middleware('permission:labels.manage');
 
-    // Label translation - v1 (Gemini generates raw ZPL)
-    Route::get('/labels/camera-test', [LabelAreaController::class, 'cameraTest'])->name('labels.camera-test')->middleware('permission:labels.manage');
-    Route::post('/labels/camera-upload', [LabelAreaController::class, 'uploadPhoto'])->name('labels.camera-upload')->middleware('permission:labels.manage');
-
-    // Label translation - v2 (Gemini returns JSON, Laravel generates ZPL)
-    Route::get('/labels/camera-test2', [LabelAreaController::class, 'cameraTest2'])->name('labels.camera-test2')->middleware('permission:labels.manage');
-    Route::post('/labels/camera-upload2', [LabelAreaController::class, 'uploadPhoto2'])->name('labels.camera-upload2')->middleware('permission:labels.manage');
-    Route::get('/labels/camera-upload2', fn () => redirect()->route('labels.camera-test2'))->name('labels.camera-upload2-redirect')->middleware('permission:labels.manage');
     Route::post('/labels/regenerate-zpl', [LabelAreaController::class, 'regenerateZpl'])->name('labels.regenerate-zpl')->middleware('permission:labels.manage');
 
     // Label translation - shared
-    Route::post('/labels/test-print', [LabelAreaController::class, 'testPrint'])->name('labels.test-print')->middleware('permission:labels.print');
-    Route::post('/labels/save-zpl', [LabelAreaController::class, 'saveZpl'])->name('labels.save-zpl')->middleware('permission:labels.print');
     Route::post('/labels/print-zpl', [LabelAreaController::class, 'printZpl'])->name('labels.print-zpl')->middleware('permission:labels.print');
 
     // Zebra printer spool (lives on the printer host, not this machine)
@@ -494,15 +484,12 @@ Route::middleware('auth')->group(function () {
     Route::post('/labels/printer-cancel', [LabelAreaController::class, 'cancelPrinterJob'])
         ->name('labels.printer-cancel')
         ->middleware('permission:labels.manage');
-    Route::get('/labels/translation-history', [LabelAreaController::class, 'labelHistory'])->name('labels.translation-history')->middleware('permission:labels.print');
-    Route::get('/labels/translation-history/{name}/edit', [LabelAreaController::class, 'editLabel'])->name('labels.edit-label')->middleware('permission:labels.print');
 
     // Label Translation - unified workflow
     Route::get('/labels/translate', [LabelTranslationController::class, 'index'])->name('labels.translate')->middleware('permission:labels.print');
     Route::post('/labels/translate/check', [LabelTranslationController::class, 'checkExisting'])->name('labels.translate.check')->middleware('permission:labels.print');
     Route::post('/labels/translate/upload', [LabelTranslationController::class, 'upload'])->name('labels.translate.upload')->middleware('permission:labels.print');
     Route::post('/labels/translate/save', [LabelTranslationController::class, 'save'])->name('labels.translate.save')->middleware('permission:labels.print');
-    Route::get('/labels/translate/history', [LabelTranslationController::class, 'history'])->name('labels.translate.history')->middleware('permission:labels.print');
     Route::get('/labels/translate/{translation}', [LabelTranslationController::class, 'show'])->name('labels.translate.show')->middleware('permission:labels.print');
     Route::post('/labels/translate/{translation}/print', [LabelTranslationController::class, 'print'])->name('labels.translate.print')->middleware('permission:labels.print');
     Route::patch('/labels/translate/{translation}/auto-print', [LabelTranslationController::class, 'toggleAutoPrint'])->name('labels.translate.toggle-auto-print')->middleware('permission:labels.print');
@@ -798,6 +785,7 @@ Route::middleware('auth')->group(function () {
         // Must stay above Route::resource: orders/{order} would otherwise match "compare".
         Route::get('/orders/compare', [OrderController::class, 'compare'])->name('orders.compare');
         Route::post('/orders/compare/difference', [OrderController::class, 'storeDifference'])->name('orders.compare.difference');
+        Route::post('/orders/compare/selection', [OrderController::class, 'storeSelection'])->name('orders.compare.selection');
         Route::resource('orders', OrderController::class);
         Route::post('/orders/{order}/complete', [OrderController::class, 'complete'])->name('orders.complete');
         Route::post('/orders/{order}/duplicate', [OrderController::class, 'duplicate'])->name('orders.duplicate');
@@ -810,6 +798,7 @@ Route::middleware('auth')->group(function () {
         Route::patch('/orders/{order}/coverage-overrides', [OrderController::class, 'updateCategoryCoverage'])->name('orders.coverage-overrides');
         Route::get('/orders/{order}/product-search', [OrderController::class, 'searchProducts'])->name('orders.product-search');
         Route::get('/orders/{order}/dormant-products', [OrderController::class, 'dormantProducts'])->name('orders.dormant-products');
+        Route::get('/orders/{order}/christmas-sales', [OrderController::class, 'christmasSales'])->name('orders.christmas-sales');
         Route::post('/orders/{order}/add-product', [OrderController::class, 'addProduct'])->name('orders.add-product');
         Route::patch('/order-items/{orderItem}/quantity', [OrderController::class, 'updateQuantity'])->name('order-items.update-quantity');
         Route::patch('/order-items/{orderItem}/cases', [OrderController::class, 'updateCaseQuantity'])->name('order-items.update-cases');

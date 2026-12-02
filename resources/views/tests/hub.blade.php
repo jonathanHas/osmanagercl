@@ -20,20 +20,6 @@
                     </div>
                     <div class="flex items-center justify-between">
                         <div>
-                            <a href="{{ route('labels.camera-test') }}" class="text-sm text-indigo-600 hover:underline font-medium">Camera Test v1</a>
-                            <p class="text-xs text-gray-400">Product label photo capture (raw ZPL via Gemini)</p>
-                        </div>
-                        <code class="text-xs text-gray-400">/labels/camera-test</code>
-                    </div>
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <a href="{{ route('labels.camera-test2') }}" class="text-sm text-indigo-600 hover:underline font-medium">Camera Test v2</a>
-                            <p class="text-xs text-gray-400">JSON-based Gemini translation</p>
-                        </div>
-                        <code class="text-xs text-gray-400">/labels/camera-test2</code>
-                    </div>
-                    <div class="flex items-center justify-between">
-                        <div>
                             <a href="{{ route('labels.zpl-debug') }}" class="text-sm text-indigo-600 hover:underline font-medium">ZPL Debug</a>
                             <p class="text-xs text-gray-400">ZPL renderer diagnostics</p>
                         </div>

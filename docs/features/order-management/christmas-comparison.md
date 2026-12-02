@@ -10,6 +10,11 @@
 
 The Christmas Comparison feature allows users to compare recent sales data with historical Christmas period sales when generating orders. This helps ensure adequate stock levels during peak seasonal demand by showing side-by-side comparisons and automatically using the higher of regular or Christmas-based suggestions.
 
+> **Just want to see last Christmas's numbers?** The **🎄 Christmas sales** button on the order
+> review and comparison pages plots the last two Christmases' weekly sales to the left of the recent
+> weeks on each product's chart (opt-in, remembered per browser), without changing any suggestion. See
+> [Order Comparison](./order-comparison.md#christmas-sales-opt-in).
+
 ## Business Problem
 
 During the Christmas season, many products experience significant sales increases compared to regular periods. Using only recent sales history (e.g., 8-week average) can lead to understocking during the holiday rush, resulting in:

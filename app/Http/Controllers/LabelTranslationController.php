@@ -321,21 +321,6 @@ class LabelTranslationController extends Controller
     }
 
     /**
-     * Translation history page.
-     */
-    public function history(): View
-    {
-        $translations = ProductTranslation::with('user')
-            ->latest()
-            ->paginate(20);
-
-        return view('labels.translate-history', [
-            'translations' => $translations,
-            'labelSizes' => $this->zplGenerator->getAvailableSizes(),
-        ]);
-    }
-
-    /**
      * Get a single translation as JSON.
      */
     public function show(ProductTranslation $translation): JsonResponse

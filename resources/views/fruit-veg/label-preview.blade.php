@@ -189,7 +189,7 @@
         @if($showMarkAsPrinted ?? false)
         <button data-action="mark-as-printed" onclick="markAsPrinted()" class="btn btn-secondary">Mark All as Printed</button>
         @endif
-        <a href="{{ route('fruit-veg.labels') }}" class="btn btn-secondary">Back to Labels</a>
+        <a href="{{ route('fruit-veg.labels') }}" class="btn btn-secondary">Back to Fruit &amp; veg signs</a>
     </div>
 
     @if(isset($printedBatch))

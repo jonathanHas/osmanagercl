@@ -1,5 +1,7 @@
 # Label Translation System (AI-Powered)
 
+> **2026-12-02:** the original camera-test pages (`/labels/camera-test`, `/labels/camera-test2`), their review and history pages, and the `test-print` / `save-zpl` endpoints were removed. The workflow is `/labels/translate` (**New Translation**), reached from the **Translated Labels** tab of the office label area (`/labels/zebra?view=translations`), which is also the saved list. Sections below that describe the camera-test page are kept as history of how the pipeline works.
+
 Scan imported product labels with a phone camera, translate to English using Google Gemini AI, and print directly to a Zebra thermal printer with allergen highlighting.
 
 ## Overview
@@ -79,10 +81,7 @@ Note the `testPrint` `lpstat` diagnostic mode queries the **local** daemon (no `
 
 | Method | URL | Controller Method | Name |
 |--------|-----|-------------------|------|
-| GET | `/labels/camera-test` | `cameraTest` | `labels.camera-test` |
-| POST | `/labels/camera-upload` | `uploadPhoto` | `labels.camera-upload` |
 | POST | `/labels/print-zpl` | `printZpl` | `labels.print-zpl` |
-| POST | `/labels/test-print` | `testPrint` | `labels.test-print` |
 | GET | `/labels/printer-queue` | `printerQueue` | `labels.printer-queue` |
 | POST | `/labels/printer-cancel` | `cancelPrinterJob` | `labels.printer-cancel` |
 | POST | `/labels/translate/{translation}/print` | `LabelTranslationController@print` | `labels.translate.print` |
@@ -135,9 +134,7 @@ ZEBRA_PRINTER_TIMEOUT=15
 - `config/label-sizes.php` — Label dimensions, font sizes, and layout parameters for large/small labels
 
 **Views:**
-- `resources/views/labels/camera-test.blade.php` — Camera capture page with gallery and printer debug
 - `resources/views/labels/translate.blade.php` — Multi-step translation workflow (scan, photos, review, print)
-- `resources/views/labels/review.blade.php` — ZPL review and print page
 
 **Routes:**
 - `routes/web.php` — Routes within auth middleware group
@@ -185,7 +182,7 @@ Tests bind a fake `ZebraPrintService` via `usingRunner()` so nothing ever shells
 
 ## Usage
 
-1. Navigate to `/labels/camera-test` on a mobile phone (Chrome recommended)
+1. Open **Labels > Translated Labels > New Translation** (`/labels/translate`) on a mobile phone (Chrome recommended)
 2. Tap **Take Photo** and photograph the foreign-language product label
 3. Tap **Upload & Process** — wait for Gemini to generate the ZPL
 4. Review the generated ZPL code on the review page

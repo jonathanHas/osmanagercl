@@ -1258,39 +1258,83 @@ class OrderService
                     $finalCases = $shortfall;
                 }
 
-                $unitCost = (float) $source->unit_cost;
-
-                return [
-                    'product_id' => $source->product_id,
-                    // Suggested matches final so the rows do not read as already
-                    // adjusted - nobody has changed anything on them yet.
-                    'suggested_quantity' => $finalQuantity,
-                    'final_quantity' => $finalQuantity,
-                    'suggested_cases' => $finalCases,
-                    'final_cases' => $finalCases,
-                    'case_units' => $caseUnits,
-                    'unit_cost' => $unitCost,
-                    'total_cost' => $finalQuantity * $unitCost,
-                    'review_priority' => $source->review_priority,
-                    // Neither flag is inherited: nobody has approved this quantity,
-                    // and these rows are the order's own content rather than ad-hoc
-                    // search additions.
-                    'auto_approved' => false,
-                    'added_via_search' => false,
-                    'adjustment_reason' => null,
-                    // The source's sales and stock snapshot carries over as-is - it
-                    // is what the buyer was looking at when the shortfall arose.
-                    'context_data' => array_merge((array) ($source->context_data ?? []), [
-                        'derived_from' => [
-                            'type' => 'order_difference',
-                            'from_quantity' => (float) $source->final_quantity,
-                            'to_quantity' => $covered,
-                            'raw_shortfall' => $shortfall,
-                        ],
-                    ]),
-                ];
+                return $this->copiedItemSpec($source, $finalQuantity, $finalCases, [
+                    'type' => 'order_difference',
+                    'from_quantity' => (float) $source->final_quantity,
+                    'to_quantity' => $covered,
+                    'raw_shortfall' => $shortfall,
+                ]);
             })
             ->filter();
+    }
+
+    /**
+     * Lines picked off the comparison page, copied at their ordered quantity.
+     *
+     * The lines may come from either compared order; the caller has already
+     * checked that no product appears twice. Nothing is re-rounded: a stored
+     * line is already case-aligned.
+     *
+     * @param  Collection<int, OrderItem>  $items
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function selectedItemSpecs(Collection $items): Collection
+    {
+        return $items
+            ->map(function (OrderItem $source) {
+                $caseUnits = max(1, (int) $source->case_units);
+                $finalQuantity = (float) $source->final_quantity;
+                $finalCases = $source->final_cases !== null
+                    ? (float) $source->final_cases
+                    : ($caseUnits > 1 ? $finalQuantity / $caseUnits : $finalQuantity);
+
+                return $this->copiedItemSpec($source, $finalQuantity, $finalCases, [
+                    'type' => 'order_selection',
+                    'order_session_id' => $source->order_session_id,
+                    'order_item_id' => $source->id,
+                ]);
+            })
+            ->values();
+    }
+
+    /**
+     * An order_item attribute set copied from a line of another order.
+     *
+     * Costs, case size, priority and the sales/stock snapshot come from the
+     * source line; only the quantity is the caller's.
+     *
+     * @param  array<string, mixed>  $derivedFrom  Provenance stored under context_data.derived_from
+     * @return array<string, mixed>
+     */
+    private function copiedItemSpec(OrderItem $source, float $finalQuantity, float $finalCases, array $derivedFrom): array
+    {
+        $caseUnits = max(1, (int) $source->case_units);
+        $unitCost = (float) $source->unit_cost;
+
+        return [
+            'product_id' => $source->product_id,
+            // Suggested matches final so the rows do not read as already
+            // adjusted - nobody has changed anything on them yet.
+            'suggested_quantity' => $finalQuantity,
+            'final_quantity' => $finalQuantity,
+            'suggested_cases' => $finalCases,
+            'final_cases' => $finalCases,
+            'case_units' => $caseUnits,
+            'unit_cost' => $unitCost,
+            'total_cost' => $finalQuantity * $unitCost,
+            'review_priority' => $source->review_priority,
+            // Neither flag is inherited: nobody has approved this quantity,
+            // and these rows are the order's own content rather than ad-hoc
+            // search additions.
+            'auto_approved' => false,
+            'added_via_search' => false,
+            'adjustment_reason' => null,
+            // The source's sales and stock snapshot carries over as-is - it
+            // is what the buyer was looking at when they chose the line.
+            'context_data' => array_merge((array) ($source->context_data ?? []), [
+                'derived_from' => $derivedFrom,
+            ]),
+        ];
     }
 
     /**
@@ -1311,12 +1355,57 @@ class OrderService
             return null;
         }
 
-        return DB::transaction(function () use ($from, $to, $orderDate, $specs) {
-            $coverageDays = max(1, (int) ($from->coverage_days ?? 7));
+        $notes = sprintf(
+            'Difference between order #%d and order #%d: %d products, %s units. '
+            .'Regenerating this order would replace the difference with fresh suggestions.',
+            $from->id,
+            $to->id,
+            $specs->count(),
+            $this->formatUnits((float) $specs->sum('final_quantity')),
+        );
+
+        return $this->createOrderFromSpecs($from, $orderDate, $specs, $notes);
+    }
+
+    /**
+     * Create a draft order from lines picked off the comparison page.
+     *
+     * $items may mix lines from both compared orders (one product at most once,
+     * checked by the caller). $template lends its coverage and sales-history
+     * settings, as the source order does for a difference.
+     *
+     * @param  Collection<int, OrderItem>  $items
+     */
+    public function createOrderFromSelectedItems(Collection $items, OrderSession $template, Carbon $orderDate, string $notes): OrderSession
+    {
+        if ($items->isEmpty()) {
+            throw new \InvalidArgumentException('No lines were selected.');
+        }
+
+        return $this->createOrderFromSpecs($template, $orderDate, $this->selectedItemSpecs($items), $notes);
+    }
+
+    /**
+     * Whole number of units without trailing zeros: 12, 1.5, 0.25.
+     */
+    public function formatUnits(float $units): string
+    {
+        return rtrim(rtrim(number_format($units, 3, '.', ''), '0'), '.');
+    }
+
+    /**
+     * Create a draft session under $template's supplier holding the given lines.
+     *
+     * @param  Collection<int|string, array<string, mixed>>  $specs  order_item attribute sets, without order_session_id
+     */
+    private function createOrderFromSpecs(OrderSession $template, Carbon $orderDate, Collection $specs, string $notes): OrderSession
+    {
+        return DB::transaction(function () use ($template, $orderDate, $specs, $notes) {
+            $coverageDays = max(1, (int) ($template->coverage_days ?? 7));
 
             $orderSession = OrderSession::create([
                 'user_id' => Auth::id(),
-                'supplier_id' => $from->supplier_id,
+                'supplier_id' => $template->supplier_id,
                 'order_date' => $orderDate,
                 'coverage_days' => $coverageDays,
                 // Re-anchored to the new delivery date the way duplicate() does:
@@ -1325,26 +1414,19 @@ class OrderService
                 // Per-category overrides are dates anchored to the source order's
                 // delivery date, so they are stale against this one.
                 'coverage_overrides' => null,
-                'sales_history_weeks' => $from->sales_history_weeks ?? 8,
+                'sales_history_weeks' => $template->sales_history_weeks ?? 8,
                 // show() diverts to the christmas review whenever this is set, and
                 // that page frames items against a christmas window - the wrong
-                // lens for a shortfall order.
+                // lens for an order copied line by line.
                 'christmas_comparison_enabled' => false,
                 'christmas_window_config' => null,
                 'status' => 'draft',
-                'notes' => sprintf(
-                    'Difference between order #%d and order #%d: %d products, %s units. '
-                    .'Regenerating this order would replace the difference with fresh suggestions.',
-                    $from->id,
-                    $to->id,
-                    $specs->count(),
-                    rtrim(rtrim(number_format((float) $specs->sum('final_quantity'), 3, '.', ''), '0'), '.'),
-                ),
+                'notes' => $notes,
             ]);
 
             foreach ($specs as $spec) {
                 // One create() per row rather than the chunked insert() generation
-                // uses: a difference runs to tens of rows, and the model casts
+                // uses: these orders run to tens of rows, and the model casts
                 // encode context_data for us.
                 OrderItem::create($spec + ['order_session_id' => $orderSession->id]);
             }

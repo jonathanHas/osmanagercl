@@ -12,6 +12,7 @@ use App\Models\Supplier;
 use App\Models\SupplierLink;
 use App\Repositories\ProductRepository;
 use App\Repositories\SalesRepository;
+use App\Services\ChristmasSalesService;
 use App\Services\OrderService;
 use App\Services\SalesDataSyncService;
 use App\Services\SupplierService;
@@ -455,6 +456,88 @@ class OrderController extends Controller
 
         return redirect()->route('orders.show', $orderSession)
             ->with('success', "Draft order #{$orderSession->id} created from the difference between orders #{$from->id} and #{$to->id}.");
+    }
+
+    /**
+     * Create a draft order from lines picked off the comparison page.
+     *
+     * Where storeDifference() orders the gap, this orders exactly what the buyer
+     * ticked: lines from either order, each at the quantity that order had.
+     */
+    public function storeSelection(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'a' => ['required', 'different:b', 'exists:App\Models\OrderSession,id'],
+            'b' => ['required', 'exists:App\Models\OrderSession,id'],
+            'order_date' => ['required', 'date'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*' => ['required', 'integer', 'distinct'],
+        ]);
+
+        $orderA = OrderSession::findOrFail($validated['a']);
+        $orderB = OrderSession::findOrFail($validated['b']);
+
+        // An order session belongs to exactly one supplier, so lines from two
+        // suppliers' orders cannot become one order.
+        if ($orderA->supplier_id !== $orderB->supplier_id) {
+            return back()->with('error', 'These orders are for different suppliers. An order belongs to a single supplier, so lines from both cannot be ordered as one.');
+        }
+
+        // Only lines of these two orders, and only ordered ones: a session also
+        // holds a zero-quantity row for every candidate product.
+        $items = OrderItem::whereIn('id', $validated['items'])
+            ->whereIn('order_session_id', [$orderA->id, $orderB->id])
+            ->where('final_quantity', '>', 0)
+            ->get();
+
+        if ($items->count() !== count($validated['items'])) {
+            return back()->with('error', 'Some of the picked lines do not belong to these two orders. Nothing was created.');
+        }
+
+        $pickedTwice = $items->groupBy('product_id')->filter(fn ($lines) => $lines->count() > 1);
+
+        if ($pickedTwice->isNotEmpty()) {
+            return back()->with('error', 'A product was picked from both orders. Pick its quantity from one order only.');
+        }
+
+        $fromA = $items->where('order_session_id', $orderA->id)->count();
+        $fromB = $items->count() - $fromA;
+
+        $notes = sprintf(
+            'Picked from orders #%d and #%d: %d products (%d from #%d, %d from #%d), %s units. '
+            .'Regenerating this order would replace the picked lines with fresh suggestions.',
+            $orderA->id,
+            $orderB->id,
+            $items->count(),
+            $fromA,
+            $orderA->id,
+            $fromB,
+            $orderB->id,
+            $this->orderService->formatUnits((float) $items->sum(fn (OrderItem $item) => (float) $item->final_quantity)),
+        );
+
+        $orderSession = $this->orderService->createOrderFromSelectedItems(
+            $items,
+            $orderA,
+            Carbon::parse($validated['order_date']),
+            $notes,
+        );
+
+        return redirect()->route('orders.show', $orderSession)
+            ->with('success', "Draft order #{$orderSession->id} created from {$items->count()} lines picked from orders #{$orderA->id} and #{$orderB->id}.");
+    }
+
+    /**
+     * Weekly units each product of this order sold over the last two Christmases.
+     *
+     * Fetched on demand by the "Christmas sales" toggle on the review and
+     * comparison pages; the comparison page calls it once per order.
+     */
+    public function christmasSales(OrderSession $order, ChristmasSalesService $christmasSales): JsonResponse
+    {
+        $productIds = $order->items()->pluck('product_id')->unique()->values()->all();
+
+        return response()->json($christmasSales->weeklyFor($productIds));
     }
 
     /**

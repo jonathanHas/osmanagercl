@@ -1,15 +1,16 @@
 # Order Comparison & Difference Orders
 
-**Status:** ✅ Implemented (comparison July 2026, difference orders September 2026)
+**Status:** ✅ Implemented (comparison July 2026, difference orders September 2026, picked lines December 2026)
 **Module:** Order Management
-**Related Files:** `OrderController::compare()` / `storeDifference()`, `OrderService::differenceItems()`, `resources/views/orders/compare.blade.php`
+**Related Files:** `OrderController::compare()` / `storeDifference()` / `storeSelection()`, `OrderService::differenceItems()` / `selectedItemSpecs()`, `resources/views/orders/compare.blade.php`
 
 ---
 
 ## Overview
 
 Two orders for the same supplier can be placed side by side to see what one holds that the other
-does not, and the gap between them can then be turned into a new draft order in one click.
+does not. The gap between them can be turned into a new draft order in one click, or individual
+lines can be ticked from either order and ordered together as a new draft.
 
 The workflow it exists for is **trimming an oversized order**: generate a large order, generate a
 smaller one against a shorter coverage window, compare the two to see what the smaller one does
@@ -71,6 +72,64 @@ Delivery date  [ 2026-08-17 ]
 
 Submitting creates a new draft order session and redirects to it.
 
+### Picking lines from both orders
+
+Every row in the four sections carries a checkbox (hidden when the two orders are for different
+suppliers). Ticking lines shows a sticky bar at the foot of the page:
+
+```
+3 lines picked — 5 units, €23.82
+2 from order #361, 1 from order #353. Each line keeps the quantity of the order it was picked from.
+                                   Delivery date [ 2026-11-02 ]  Clear  [ Create draft order from picked lines ]
+```
+
+- **Only in A / Only in B** have a header checkbox that picks every line in the panel.
+- **In both, quantity changed** shows a checkbox beside each of the two quantities: tick the one
+  you want. Ticking a product in one order unticks it in the other, so a product is never ordered twice.
+- **Identical in both orders** picks the line (both orders hold the same quantity).
+
+Submitting creates a draft containing exactly the ticked lines at their ordered quantities and
+redirects to it. The delivery date defaults to Order A's.
+
+### Christmas sales (opt-in)
+
+The **🎄 Christmas sales** button in the page header (also on the order review page) plots the
+last two Christmases on every product's existing sales chart, in time order from the left: the
+older Christmas's weeks in amber, a gap, the latest Christmas's weeks in red, a gap, then the
+recent weeks the chart already showed, all on the same y-scale, so a product that spikes at
+Christmas stands out at a glance. Under each product a totals
+line reads e.g. `🎄 2024: 8.56 · 2025: 6.66`, or `no sales 2024/2025`. It is off by default, fetched
+only when pressed, and the choice is remembered per browser (`localStorage`), so a buyer who wants
+it in December keeps it and everyone else never sees it.
+
+- **Weeks, like the existing chart**: each Christmas is the Monday-started weeks that overlap
+  10–26 December (three weeks; e.g. the weeks of 8, 15 and 22 Dec 2025). Whole weeks, so a bucket
+  compares like for like with the recent weekly points; a part week would read as a dip.
+- Data: `GET /orders/{order}/christmas-sales` (`OrderController::christmasSales()`), one call per
+  order on the page, served by `App\Services\ChristmasSalesService::weeklyFor()` from
+  `sales_daily_summary` (one indexed query per week, six in all). Payload: `years` oldest first,
+  each with its week labels, and `products` as `{product_id: {year: [units per week]}}`; products
+  with no sales in either year are omitted.
+- "Last two Christmases" means the two whose window has already closed: on 2 December 2026 that is
+  2024 and 2025; from 27 December 2026 it is 2025 and 2026.
+- The window and year count are constants on the service. This is read-only context and separate
+  from **Christmas comparison mode**, which changes the suggested quantities
+  (see [Christmas Comparison](./christmas-comparison.md)).
+- Markup: `<x-christmas-sales-toggle :urls="[...]" />`, charts found as
+  `canvas.sales-sparkline[data-product]` (the sparkline component's `product` prop) and the review
+  table's `window.productCharts`, and an empty `<div data-christmas-product="{{ $productId }}" hidden>`
+  wherever the totals line should appear. The toggle prepends the Christmas columns, shifting the
+  chart's own series (and their per-point style arrays) right by the same count, adds
+  `Christmas <year>` datasets, and restores labels, datasets and y max exactly when switched off;
+  the review table's tooltip callback labels those datasets. The sparkline component's
+  `data-sparkline-width` / `data-sparkline-wide-width` say which widths to switch between.
+- Chart size: the two *Only in* panels are stacked (not side by side) and use
+  `<x-sales-sparkline size="lg">` (256px wide, 416px with Christmas on); elsewhere the default
+  small sparkline is 112px, 160px with Christmas on.
+
+The sales sparkline tooltip is an HTML element outside the canvas (Chart.js `tooltip.external`),
+because a tooltip drawn on a 112×32 canvas was cut off.
+
 ---
 
 ## How the Quantities Are Derived
@@ -126,6 +185,25 @@ Worked example: `from` orders 24 units at 12/case, `to` orders 10 units at 6/cas
 units, which against a 12-pack is 2 cases — **24 units**, the whole of the source quantity. For
 coarse case sizes a difference order can approach the size of the order it came from. The card's
 unit total reflects the rounded figure, so what the button promises is what gets created.
+
+---
+
+## Picked Lines
+
+`OrderController::storeSelection()` receives `a`, `b`, `order_date` and `items[]` (order_item ids).
+It loads the items constrained to those two sessions and to `final_quantity > 0`, so an id from any
+other order, or a zero-quantity candidate row, fails the count check and is refused with a flash
+error. A product present twice (ticked in both orders) is refused server-side as well as prevented
+in the UI. Different suppliers are refused as for a difference.
+
+`OrderService::selectedItemSpecs()` copies each line at its stored `final_quantity` / `final_cases`
+without re-rounding (a stored line is already case-aligned), through the same `copiedItemSpec()`
+that the difference builder uses, so the inherited fields below apply to both kinds of order.
+Provenance per row is `derived_from: {type: "order_selection", order_session_id, order_item_id}`.
+Order A lends the session its `coverage_days` and `sales_history_weeks`; the `notes` string records
+how many lines came from each order.
+
+Both builders create the session through one private `createOrderFromSpecs()`.
 
 ---
 
@@ -253,6 +331,8 @@ ordered.
 |---|---|
 | `tests/Unit/OrderDifferenceTest.php` | The arithmetic, against unsaved models — no database, no POS scaffolding. Full-quantity carryover, shortfall, equal/greater coverage, the epsilon, case rounding, the deliberate overshoot, disagreeing case sizes, missing case size, unadjusted/unapproved flags, context provenance. |
 | `tests/Feature/OrderDifferenceCreationTest.php` | The HTTP round-trip: field mapping, re-anchored coverage, zero-quantity rows ignored on both sides, and all four guards. |
+| `tests/Feature/OrderSelectionCreationTest.php` | Picked lines: quantities copied from whichever order each line came from, provenance, and the guards (foreign line, zero-quantity row, product picked twice, different suppliers, empty pick, guest). |
+| `tests/Feature/OrderChristmasSalesTest.php` | Christmas sales: which two years count on either side of 26 December, window-edge days summed per product per year, products off the order and empty results, guests. |
 
 The unit test runs against unsaved models deliberately rather than merely for convenience: the
 `decimal:3` / `decimal:2` casts return **strings** on an unsaved model exactly as they do on a
@@ -272,6 +352,11 @@ The feature test does **not** follow the redirect — rendering `orders.show` wo
 
 ## Changelog
 
+- **2026-12-02** — Pick lines from both orders: checkboxes on every row, A-or-B choice on changed
+  rows, sticky bar creating a draft from the picked lines. Sparkline peaks no longer clipped
+  (canvas padding, monotone curve) and the hover tooltip moved out of the canvas. Opt-in
+  **Christmas sales**: the last two Christmases' weeks plotted to the left of the recent weeks on
+  every chart, here and on the order review page. *Only in* panels stacked with larger charts.
 - **2026-09-09** — Difference orders: both directions, case-aware rounding, copied item metadata,
   supplier and empty-difference guards. Flash messages and `notes` now render on the orders pages
   (neither did before, so redirect messages here — and `duplicate()`'s — arrived silently).

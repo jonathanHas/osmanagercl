@@ -9,10 +9,7 @@ All test/debug pages in the project. These are development aids that can be remo
 | Route | Name | Purpose | Files to Remove |
 |-------|------|---------|-----------------|
 | `/labels/barcode-scan-test` | `labels.barcode-scan-test` | Live camera barcode scanning | `resources/views/labels/barcode-scan-test.blade.php`, route in `web.php` |
-| `/labels/camera-test` | `labels.camera-test` | v1: Raw ZPL via Gemini photo upload | `resources/views/labels/camera-test.blade.php`, `LabelAreaController@cameraTest`, `@uploadPhoto` |
-| `/labels/camera-test2` | `labels.camera-test2` | v2: JSON-based Gemini translation | `resources/views/labels/camera-test2.blade.php`, `LabelAreaController@cameraTest2`, `@uploadPhoto2` |
 | `/labels/zpl-debug` | `labels.zpl-debug` | ZPL renderer diagnostics | `resources/views/labels/zpl-debug.blade.php`, route in `web.php` |
-| `/labels/test-print` (POST) | `labels.test-print` | Zebra printer connectivity test | `LabelAreaController@testPrint`, route in `web.php` |
 | `/zebra-labels/create` | `zebra-labels.create` | Upload & print ZebraDesigner .prn exports | `app/Http/Controllers/ZebraLabelController.php`, `resources/views/zebra-labels/`, `app/Models/ZebraLabel.php`, migration, routes in `web.php` |
 
 ## Roles & Authentication

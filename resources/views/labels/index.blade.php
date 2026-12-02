@@ -2,7 +2,7 @@
     <x-slot name="header">
         <div class="flex justify-between items-center">
             <div>
-                <h1 class="text-3xl font-bold text-gray-900 dark:text-gray-100">Shelf Labels</h1>
+                <h1 class="text-3xl font-bold text-gray-900 dark:text-gray-100">Shelf Labels (A4)</h1>
                 <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
                     Manage and print product labels
                 </p>

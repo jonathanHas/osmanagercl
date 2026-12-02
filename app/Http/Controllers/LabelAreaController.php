@@ -6,9 +6,7 @@ use App\Models\LabelLog;
 use App\Models\LabelTemplate;
 use App\Models\Product;
 use App\Models\ProductTranslation;
-use App\Models\ZebraLabel;
-use App\Services\AiSettingsService;
-use App\Services\ClaudeAiService;
+use App\Models\VegPrintQueue;
 use App\Services\LabelQueueService;
 use App\Services\LabelService;
 use App\Services\SupplierService;
@@ -16,12 +14,8 @@ use App\Services\TillVisibilityService;
 use App\Services\ZebraLabelListService;
 use App\Services\ZebraPrintService;
 use App\Services\ZplGeneratorService;
-use Gemini\Data\Blob;
-use Gemini\Enums\MimeType;
-use Gemini\Laravel\Facades\Gemini;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class LabelAreaController extends Controller
@@ -49,17 +43,19 @@ class LabelAreaController extends Controller
     }
 
     /**
-     * Label hub landing page.
+     * The label area's front door: there is no hub page, so open the tab with
+     * work waiting. Shelf labels first; Fruit & veg signs when only those are
+     * queued and the user may print them.
      */
-    public function hub(Request $request): View
+    public function hub(Request $request): RedirectResponse
     {
-        $zebraLabelCount = ZebraLabel::active()->whereNotNull('product_code')->count();
-        $translationCount = ProductTranslation::count();
-        $labelCounts = $this->getLabelCountsByEventType();
-        // $labelCounts already carries its own 'total'; array_sum() counted it twice.
-        $needsLabelsCount = $labelCounts['total'];
+        if ($this->labelQueue->countsByEventType()['total'] === 0
+            && $request->user()->hasPermission('fruit_veg.operate')
+            && VegPrintQueue::count() > 0) {
+            return redirect()->route('fruit-veg.labels');
+        }
 
-        return view('labels.hub', compact('zebraLabelCount', 'translationCount', 'needsLabelsCount'));
+        return redirect()->route('labels.shelf-labels');
     }
 
     /**
@@ -693,199 +689,6 @@ class LabelAreaController extends Controller
     }
 
     /**
-     * Display the camera test page.
-     */
-    public function cameraTest(): View
-    {
-        $images = collect();
-        $disk = Storage::disk('public');
-
-        if ($disk->exists('labels')) {
-            $files = $disk->files('labels');
-            $images = collect($files)
-                ->filter(fn ($file) => preg_match('/\.(jpg|jpeg|png|gif|webp)$/i', $file))
-                ->sortByDesc(fn ($file) => $disk->lastModified($file))
-                ->map(fn ($file) => [
-                    'path' => $file,
-                    'url' => asset('storage/'.$file),
-                    'name' => basename($file),
-                    'size' => round($disk->size($file) / 1024),
-                    'date' => date('M j, Y H:i', $disk->lastModified($file)),
-                ])
-                ->values();
-        }
-
-        return view('labels.camera-test', compact('images'));
-    }
-
-    /**
-     * Handle photo upload from camera test page and translate via Gemini.
-     */
-    public function uploadPhoto(Request $request)
-    {
-        $request->validate([
-            'label_image' => 'required|image|max:10240',
-        ]);
-
-        if (! $request->hasFile('label_image')) {
-            return back()->with('error', 'No photo was captured.');
-        }
-
-        $path = $request->file('label_image')->store('labels', 'public');
-
-        try {
-            // Resize image to reduce Gemini API payload (1.7MB → ~100-200KB)
-            $fullPath = Storage::disk('public')->path($path);
-            $img = imagecreatefromjpeg($fullPath) ?: imagecreatefrompng($fullPath);
-            $origW = imagesx($img);
-            $origH = imagesy($img);
-            $maxDim = 1200;
-
-            if (max($origW, $origH) > $maxDim) {
-                $scale = $maxDim / max($origW, $origH);
-                $newW = (int) ($origW * $scale);
-                $newH = (int) ($origH * $scale);
-                $resized = imagecreatetruecolor($newW, $newH);
-                imagecopyresampled($resized, $img, 0, 0, 0, 0, $newW, $newH, $origW, $origH);
-                imagedestroy($img);
-                $img = $resized;
-            }
-
-            ob_start();
-            imagejpeg($img, null, 80);
-            $imageData = base64_encode(ob_get_clean());
-            imagedestroy($img);
-
-            $prompt = "Analyze this food label photo. You are a ZPL expert for 300dpi Zebra printers.\n"
-                ."Label dimensions: 50mm wide x 76mm high (600 x 900 dots).\n\n"
-                ."STRICT OUTPUT RULES:\n"
-                ."1. NO PROSE: Return ONLY raw ZPL code.\n"
-                ."2. CANVAS: Use ^PW900 and ^LL600 (Landscape Orientation).\n"
-                ."3. ORIENTATION: Add ^FWB immediately after ^LL600 to rotate all fields 90 degrees.\n"
-                ."4. COORDINATES (Adjusted for Landscape):\n"
-                ."   - Name: ^FO800,20 (Since it's rotated, X is now the long side)\n"
-                ."   - Ingredients: ^FO700,20\n"
-                ."   - Nutrition: ^FO400,20\n"
-                ."   - Storage/Weight: ^FO100,20\n"
-                ."5. FORMATTING:\n"
-                ."   - For Name: Use ^A0B,40,40 and ^FB560,2,,C.\n"
-                ."   - For Ingredients: Use ^A0B,28,28 and ^FB560,12,,L.\n"
-                ."   - TRANSLATE EVERYTHING TO ENGLISH.\n"
-                ."   - BOLD allergens by using CAPITAL LETTERS within the text (standard Zebra fonts don't support inline bolding easily, so CAPS is the safest way to satisfy HSE for clear emphasis).\n"
-                ."6. NUTRITION: Format as a simple list. Use ^A0B,24,24.\n\n"
-                ."Example structure:\n"
-                ."^XA\n"
-                ."^PW900\n"
-                ."^LL600\n"
-                ."^FWB\n"
-                ."^FO800,20^A0B,40,40^FB560,2,,C^FDSUN-DRIED TOMATOES IN OIL^FS\n"
-                ."...\n"
-                .'^XZ';
-
-            $provider = AiSettingsService::get('label_translation', 'provider', 'gemini');
-            $labelModel = AiSettingsService::get('label_translation', 'model', 'gemini-2.5-flash');
-
-            if ($provider === 'gemini') {
-                $result = Gemini::generativeModel(model: $labelModel)
-                    ->generateContent([$prompt, new Blob(mimeType: MimeType::IMAGE_JPEG, data: $imageData)]);
-                $zpl = $result->text();
-            } else {
-                $zpl = $this->callLabelAi($prompt, $imageData, $provider, $labelModel);
-            }
-
-            // Strip markdown code fencing if Gemini wraps it
-            $zpl = preg_replace('/^```(?:zpl|ZPL)?\s*\n?/m', '', $zpl);
-            $zpl = preg_replace('/\n?```\s*$/m', '', $zpl);
-            $zpl = trim($zpl);
-
-            return view('labels.review', [
-                'original_image' => asset('storage/'.$path),
-                'zpl' => $zpl,
-                'image_path' => $path,
-            ]);
-        } catch (\Exception $e) {
-            return back()->with('error', 'Gemini API error: '.$e->getMessage());
-        }
-    }
-
-    /**
-     * Send a test print to the Zebra printer.
-     */
-    public function testPrint(Request $request)
-    {
-        $mode = $request->input('mode', 'hardcoded');
-        $results = [];
-
-        // Collect debug info
-        $results['debug'] = [
-            'php_user' => trim(shell_exec('whoami 2>&1') ?? ''),
-            'lp_path' => trim(shell_exec('which lp 2>&1') ?? ''),
-            'lpstat' => trim(shell_exec('lpstat -r 2>&1') ?? ''),
-            'env_host' => config('services.zebra.host'),
-            'env_port' => config('services.zebra.port'),
-            'env_name' => config('services.zebra.name'),
-        ];
-
-        if ($mode === 'hardcoded') {
-            // Exact replica of the working shell command
-            $command = 'echo "^XA^FO50,50^A0N,50,50^FDREMOTE SUCCESS^FS^XZ" | lp -h 10.42.1.71:631/version=1.1 -d ZTC-GX430t -o raw 2>&1';
-        } elseif ($mode === 'config') {
-            // Using .env config values
-            $host = config('services.zebra.host', '10.42.1.71');
-            $port = config('services.zebra.port', '631');
-            $printer = config('services.zebra.name', 'ZTC-GX430t');
-            $command = "echo \"^XA^FO50,50^A0N,50,50^FDCONFIG TEST^FS^XZ\" | lp -h {$host}:{$port}/version=1.1 -d {$printer} -o raw 2>&1";
-        } elseif ($mode === 'escaped') {
-            // Using escapeshellarg
-            $host = config('services.zebra.host', '10.42.1.71');
-            $port = config('services.zebra.port', '631');
-            $printer = config('services.zebra.name', 'ZTC-GX430t');
-            $zpl = '^XA^FO50,50^A0N,50,50^FDESCAPED TEST^FS^XZ';
-            $command = sprintf(
-                'echo %s | lp -h %s:%s/version=1.1 -d %s -o raw 2>&1',
-                escapeshellarg($zpl),
-                escapeshellarg($host),
-                escapeshellarg($port),
-                escapeshellarg($printer)
-            );
-        } elseif ($mode === 'lpstat') {
-            // Local daemon only — note this does NOT show the printer's own spool.
-            $command = 'lpstat -p -d 2>&1';
-        } elseif ($mode === 'queue') {
-            // The real spool: jobs queued on the printer host, not this machine.
-            $queue = $this->zebraPrint->queue();
-            $results['mode'] = $mode;
-            $results['jobs'] = $queue['jobs'];
-            $results['output'] = $queue['output'];
-            $results['success'] = $queue['success'];
-
-            return response()->json($results);
-        } elseif ($mode === 'printer') {
-            $status = $this->zebraPrint->printerStatus();
-            $results['mode'] = $mode;
-            $results['output'] = $status['output'];
-            $results['success'] = $status['success'];
-
-            return response()->json($results);
-        } elseif ($mode === 'network') {
-            // Test network connectivity to printer
-            $host = config('services.zebra.host', '10.42.1.71');
-            $command = "nc -z -w3 {$host} 631 2>&1 && echo 'PORT 631 OPEN' || echo 'PORT 631 CLOSED'";
-        } else {
-            $command = 'echo "unknown mode"';
-        }
-
-        $results['mode'] = $mode;
-        $results['command'] = $command;
-        $results['output'] = trim(shell_exec($command) ?? 'No output');
-        $results['success'] = str_contains($results['output'], 'request id')
-            || str_contains($results['output'], 'OPEN')
-            || ($mode === 'lpstat');
-
-        return response()->json($results);
-    }
-
-    /**
      * List the jobs currently queued on the Zebra's CUPS host.
      *
      * The spool lives on services.zebra.host, not on this machine, so clearing the
@@ -929,34 +732,6 @@ class LabelAreaController extends Controller
     }
 
     /**
-     * Save ZPL code alongside its source image.
-     */
-    public function saveZpl(Request $request)
-    {
-        $request->validate([
-            'zpl' => 'required|string',
-            'image_path' => 'required|string',
-            'label_data' => 'nullable|array',
-        ]);
-
-        $imagePath = $request->input('image_path');
-        $zplPath = preg_replace('/\.(jpg|jpeg|png|gif|webp)$/i', '.zpl', $imagePath);
-
-        Storage::disk('public')->put($zplPath, $request->input('zpl'));
-
-        // Save JSON data alongside for re-generation support
-        if ($request->has('label_data')) {
-            $jsonPath = preg_replace('/\.(jpg|jpeg|png|gif|webp)$/i', '.json', $imagePath);
-            Storage::disk('public')->put($jsonPath, json_encode($request->input('label_data'), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-        }
-
-        return response()->json([
-            'success' => true,
-            'message' => 'ZPL saved to '.$zplPath,
-        ]);
-    }
-
-    /**
      * Print ZPL code to the Zebra printer.
      */
     public function printZpl(Request $request)
@@ -977,214 +752,6 @@ class LabelAreaController extends Controller
     }
 
     /**
-     * Show saved label translations with their images and ZPL files.
-     */
-    public function labelHistory(): View
-    {
-        $disk = Storage::disk('public');
-        $labels = collect();
-
-        if ($disk->exists('labels')) {
-            $zplFiles = collect($disk->files('labels'))
-                ->filter(fn ($file) => str_ends_with($file, '.zpl'));
-
-            $labels = $zplFiles->map(function ($zplFile) use ($disk) {
-                $baseName = preg_replace('/\.zpl$/', '', basename($zplFile));
-
-                // Find matching image and JSON data
-                $imageFile = collect($disk->files('labels'))
-                    ->first(fn ($f) => preg_match('/^labels\/'.preg_quote($baseName, '/').'\\.(jpg|jpeg|png|gif|webp)$/i', $f));
-
-                $jsonPath = 'labels/'.$baseName.'.json';
-                $labelData = null;
-                if ($disk->exists($jsonPath)) {
-                    $labelData = json_decode($disk->get($jsonPath), true);
-                }
-
-                return [
-                    'zpl_path' => $zplFile,
-                    'zpl_url' => asset('storage/'.$zplFile),
-                    'image_url' => $imageFile ? asset('storage/'.$imageFile) : null,
-                    'image_path' => $imageFile ?? '',
-                    'name' => $baseName,
-                    'date' => date('M j, Y H:i', $disk->lastModified($zplFile)),
-                    'zpl_size' => round($disk->size($zplFile) / 1024, 1),
-                    'label_data' => $labelData,
-                ];
-            })
-                ->sortByDesc(fn ($item) => $item['date'])
-                ->values();
-        }
-
-        return view('labels.history', compact('labels'));
-    }
-
-    /**
-     * Edit a previously saved label translation.
-     */
-    public function editLabel(string $name): View
-    {
-        $disk = Storage::disk('public');
-        $zplPath = 'labels/'.$name.'.zpl';
-
-        if (! $disk->exists($zplPath)) {
-            abort(404, 'ZPL file not found.');
-        }
-
-        $zpl = $disk->get($zplPath);
-
-        // Find matching image
-        $imageFile = collect($disk->files('labels'))
-            ->first(fn ($f) => preg_match('/^labels\/'.preg_quote($name, '/').'\\.(jpg|jpeg|png|gif|webp)$/i', $f));
-
-        $imagePath = $imageFile ?? '';
-
-        // Load JSON data if saved (enables size/font controls)
-        $jsonPath = 'labels/'.$name.'.json';
-        $labelData = null;
-        if ($disk->exists($jsonPath)) {
-            $labelData = json_decode($disk->get($jsonPath), true);
-        }
-
-        return view('labels.review', [
-            'original_image' => $imageFile ? asset('storage/'.$imageFile) : null,
-            'zpl' => $zpl,
-            'image_path' => $imagePath,
-            'label_data' => $labelData,
-            'label_size' => 'large',
-            'font_scale' => 2.0,
-        ]);
-    }
-
-    /**
-     * Camera test 2 - JSON-based label translation with Laravel ZPL generation.
-     */
-    public function cameraTest2(): View
-    {
-        return view('labels.camera-test2');
-    }
-
-    /**
-     * Handle photo upload for camera-test2, get JSON from Gemini, generate ZPL server-side.
-     */
-    public function uploadPhoto2(Request $request)
-    {
-        $request->validate([
-            'label_image' => 'required|image|max:10240',
-            'label_size' => 'required|in:'.$this->zplGenerator->getValidSizeKeys(),
-        ]);
-
-        if (! $request->hasFile('label_image')) {
-            return back()->with('error', 'No photo was captured.');
-        }
-
-        $path = $request->file('label_image')->store('labels', 'public');
-        $labelSize = $request->input('label_size', 'large');
-
-        try {
-            // Resize image to reduce Gemini API payload
-            $fullPath = Storage::disk('public')->path($path);
-            $img = imagecreatefromjpeg($fullPath) ?: imagecreatefrompng($fullPath);
-            $origW = imagesx($img);
-            $origH = imagesy($img);
-            $maxDim = 1200;
-
-            if (max($origW, $origH) > $maxDim) {
-                $scale = $maxDim / max($origW, $origH);
-                $newW = (int) ($origW * $scale);
-                $newH = (int) ($origH * $scale);
-                $resized = imagecreatetruecolor($newW, $newH);
-                imagecopyresampled($resized, $img, 0, 0, 0, 0, $newW, $newH, $origW, $origH);
-                imagedestroy($img);
-                $img = $resized;
-            }
-
-            ob_start();
-            imagejpeg($img, null, 80);
-            $imageData = base64_encode(ob_get_clean());
-            imagedestroy($img);
-
-            $prompt = "Extract data from this food label into JSON.\n\n"
-                ."Translate to English.\n\n"
-                ."STRICT VERBATIM: Only include information physically present on the label.\n\n"
-                .'CONDITIONAL FIELDS: For fields like address, origin, or nutrition_inline, '
-                .'if the information is NOT present on the label, set the value to null. '
-                ."Do not guess or use external knowledge.\n\n"
-                .'ALLERGENS: Format the ingredients string with EU allergens in ALL CAPS. '
-                .'The 14 EU allergens: Cereals (GLUTEN), CRUSTACEANS, EGGS, FISH, PEANUTS, '
-                ."SOYBEANS, MILK, NUTS, CELERY, MUSTARD, SESAME, SULPHITES, LUPIN, MOLLUSCS.\n\n"
-                .'ANNOTATIONS: Preserve asterisk annotations (*, **) on ingredients and include '
-                .'their explanations at the end of the ingredients string. '
-                ."Example: 'tomatoes** 65%, olive oil*, salt. *from organic farming. **from biodynamic agriculture.'\n\n"
-                .'JSON STRUCTURE: Return only the JSON object with keys: '
-                ."product_name, ingredients, nutrition_inline, storage, address, origin.\n"
-                ."Do NOT include net_weight — it is already on the packaging.\n\n"
-                .'NUTRITION: The nutrition_inline field MUST start with the reference quantity header '
-                .'(e.g. "Per 100g:", "Per 100ml:") followed by the values separated by pipes. '
-                ."If the label shows nutrition per serving as well, only include the per 100g/100ml values.\n\n"
-                ."Example output:\n"
-                .'{"product_name":"Sun-Dried Tomatoes in Oil",'
-                .'"ingredients":"Sun-dried tomatoes** 60%, sunflower oil*, SULPHITES (as preservative), salt, garlic, oregano. *from organic farming. **from organic and biodynamic agriculture.",'
-                .'"nutrition_inline":"Per 100g: Energy 245kcal | Fat 18g | Sat 2.1g | Carbs 12g | Sugar 8g | Protein 5g | Salt 1.2g",'
-                .'"storage":"Store in a cool, dry place. Once opened, refrigerate and use within 3 days.",'
-                .'"address":"Via Roma 12, 80100 Naples, Italy",'
-                .'"origin":null}';
-
-            $provider = AiSettingsService::get('label_translation', 'provider', 'gemini');
-            $labelModel = AiSettingsService::get('label_translation', 'model', 'gemini-2.5-flash');
-
-            if ($provider === 'gemini') {
-                $result = Gemini::generativeModel(model: $labelModel)
-                    ->generateContent([$prompt, new Blob(mimeType: MimeType::IMAGE_JPEG, data: $imageData)]);
-                $text = $result->text();
-            } else {
-                $text = $this->callLabelAi($prompt, $imageData, $provider, $labelModel);
-            }
-
-            // Strip markdown code fencing if Gemini wraps it
-            $text = preg_replace('/^```(?:json)?\s*\n?/m', '', $text);
-            $text = preg_replace('/\n?```\s*$/m', '', $text);
-            $text = trim($text);
-
-            $data = json_decode($text, true);
-
-            if (! $data || ! array_key_exists('product_name', $data)) {
-                return back()->with('error', 'Gemini returned invalid JSON: '.$text);
-            }
-
-            // Default to max fit — auto-clamps to largest scale that fits
-            [$zpl, $effectiveScale] = $this->generateZplWithScale($data, $labelSize, 2.0);
-
-            return view('labels.review', [
-                'original_image' => asset('storage/'.$path),
-                'zpl' => $zpl,
-                'image_path' => $path,
-                'label_data' => $data,
-                'label_size' => $labelSize,
-                'font_scale' => $effectiveScale,
-            ]);
-        } catch (\Exception $e) {
-            return back()->with('error', 'Gemini API error: '.$e->getMessage());
-        }
-    }
-
-    /**
-     * Generate ZPL code from structured label data (delegates to ZplGeneratorService).
-     */
-    public function generateZpl(array $data, string $labelSize = 'large', float $fontScale = 1.0): string
-    {
-        return $this->zplGenerator->generateZpl($data, $labelSize, $fontScale);
-    }
-
-    /**
-     * Generate ZPL and return [zpl_string, effective_scale] (delegates to ZplGeneratorService).
-     */
-    public function generateZplWithScale(array $data, string $labelSize = 'large', float $fontScale = 1.0): array
-    {
-        return $this->zplGenerator->generateZplWithScale($data, $labelSize, $fontScale);
-    }
-
-    /**
      * Regenerate ZPL from saved JSON data with a different label size or font scale.
      */
     public function regenerateZpl(Request $request)
@@ -1199,55 +766,12 @@ class LabelAreaController extends Controller
         $data = $request->input('label_data');
         $labelSize = $request->input('label_size');
         $fontScale = (float) $request->input('font_scale', 1.0);
-        [$zpl, $effectiveScale] = $this->generateZplWithScale($data, $labelSize, $fontScale);
+        [$zpl, $effectiveScale] = $this->zplGenerator->generateZplWithScale($data, $labelSize, $fontScale);
 
         return response()->json([
             'success' => true,
             'zpl' => $zpl,
             'font_scale' => $effectiveScale,
         ]);
-    }
-
-    /**
-     * Call a non-Gemini AI provider for label translation/analysis.
-     */
-    protected function callLabelAi(string $prompt, string $imageBase64, string $provider, string $model): string
-    {
-        if ($provider === 'anthropic') {
-            return app(ClaudeAiService::class)->complete(
-                'label_translation',
-                $prompt,
-                [['data' => $imageBase64, 'mime' => 'image/jpeg']],
-            );
-        }
-
-        $apiKey = AiSettingsService::getApiKey('label_translation');
-        $baseUrl = AiSettingsService::get('label_translation', 'base_url', 'https://api.mistral.ai/v1');
-        $timeout = (int) AiSettingsService::get('label_translation', 'timeout', 120);
-
-        $response = Http::withHeaders([
-            'Authorization' => 'Bearer '.$apiKey,
-            'Content-Type' => 'application/json',
-        ])->timeout($timeout)->post($baseUrl.'/chat/completions', [
-            'model' => $model,
-            'messages' => [
-                [
-                    'role' => 'user',
-                    'content' => [
-                        ['type' => 'text', 'text' => $prompt],
-                        ['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,'.$imageBase64]],
-                    ],
-                ],
-            ],
-            'max_tokens' => 4096,
-            'temperature' => 0.1,
-        ]);
-
-        if (! $response->successful()) {
-            $error = $response->json('error.message') ?? $response->body();
-            throw new \Exception('AI API error ('.$response->status().'): '.$error);
-        }
-
-        return $response->json('choices.0.message.content', '');
     }
 }

@@ -2,14 +2,10 @@
     <x-slot name="header">
         <div class="flex items-center justify-between">
             <div class="flex items-center gap-3">
-                <h2 class="font-semibold text-xl text-gray-800 leading-tight">Label Translation</h2>
+                <h2 class="font-semibold text-xl text-gray-800 leading-tight">New Translated Label</h2>
                 <x-ai-provider-badge feature="label_translation" label="AI" variant="light" />
             </div>
-            @if (request()->input('from') === 'zebra')
                 <a href="{{ route('labels.zebra', ['view' => 'translations']) }}" class="px-3 py-1.5 bg-gray-100 border border-gray-300 rounded-md text-xs font-medium text-gray-700 hover:bg-gray-200 transition">Back to Translated Labels</a>
-            @else
-                <a href="{{ route('labels.translate.history') }}" class="px-3 py-1.5 bg-gray-100 border border-gray-300 rounded-md text-xs font-medium text-gray-700 hover:bg-gray-200 transition">History</a>
-            @endif
         </div>
     </x-slot>
 
@@ -250,8 +246,8 @@
                             <button @click="resetAll()" class="w-full px-4 py-3 bg-indigo-600 text-white rounded-md text-sm font-semibold hover:bg-indigo-700 transition">
                                 Scan New Product
                             </button>
-                            <a href="{{ route('labels.translate.history') }}" class="w-full px-4 py-2.5 bg-green-600 text-white rounded-md text-sm font-semibold hover:bg-green-700 transition text-center">
-                                View in History
+                            <a href="{{ route('labels.zebra', ['view' => 'translations']) }}" class="w-full px-4 py-2.5 bg-green-600 text-white rounded-md text-sm font-semibold hover:bg-green-700 transition text-center">
+                                View in Translated Labels
                             </a>
                             <button @click="saved = false" class="w-full px-4 py-2 text-gray-500 text-sm hover:text-gray-700 transition">
                                 &larr; Continue Editing

@@ -1,6 +1,6 @@
 <x-admin-layout>
     <x-slot name="header">
-        <h2 class="font-semibold text-xl text-gray-800 leading-tight">Zebra Labels</h2>
+        <h2 class="font-semibold text-xl text-gray-800 leading-tight">{{ $view === 'translations' ? 'Translated Labels' : 'Zebra Labels' }}</h2>
     </x-slot>
 
     <style>[x-cloak] { display: none !important; }</style>
@@ -8,19 +8,8 @@
     <div class="py-6" x-data="zebraLabels()" x-cloak>
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
-            @include('labels._nav', ['current' => 'zebra'])
-
-            {{-- Sub-tabs: Zebra Labels / Translated Labels --}}
-            <div class="flex items-center gap-1 mb-5 bg-gray-100 rounded-lg p-1 w-fit">
-                <a href="{{ route('labels.zebra') }}"
-                   class="px-4 py-2 rounded-md text-sm font-medium transition {{ $view === 'zebra' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900' }}">
-                    Zebra Labels
-                </a>
-                <a href="{{ route('labels.zebra', ['view' => 'translations']) }}"
-                   class="px-4 py-2 rounded-md text-sm font-medium transition {{ $view === 'translations' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900' }}">
-                    Translated Labels
-                </a>
-            </div>
+            {{-- Translated labels are their own tab in the label nav; this view serves both lists. --}}
+            @include('labels._nav', ['current' => $view === 'translations' ? 'translate' : 'zebra'])
 
             {{-- Printer spool. This queue lives on the printer host, not on this machine,
                  so clearing the local CUPS queue never affected stuck label jobs. --}}

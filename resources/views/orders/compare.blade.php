@@ -3,6 +3,8 @@
 {{-- Expects: $orderA, $orderB (OrderSession), $onlyInA, $onlyInB, $changed, $unchanged --}}
 {{-- (Collections of array{a, product, name, supplierCode, stock, ...}), $suppliersDiffer (bool), --}}
 {{-- $diffAB, $diffBA (array{products, units, value} - each order's shortfall against the other) --}}
+{{-- Every row carries a checkbox: ticked lines from either order become a new draft via the --}}
+{{-- sticky bar at the foot (storeSelection). Hidden when the suppliers differ. --}}
 @php
     $num = fn ($v) => rtrim(rtrim(number_format((float) $v, 3, '.', ''), '0'), '.');
 
@@ -19,23 +21,47 @@
     $weeksA = count($onlyInA->first()['weeklySales'] ?? []);
     $weeksB = count($onlyInB->first()['weeklySales'] ?? []);
     $windowsDiffer = $weeksA > 0 && $weeksB > 0 && $weeksA !== $weeksB;
+
+    $canPick = ! $suppliersDiffer;
+
+    // What the picked-lines bar needs per order_item id: product (so a product
+    // ticked in one order unticks it in the other), order, units and value.
+    $pickLine = fn ($item) => [
+        'p' => $item->product_id,
+        'o' => $item->order_session_id,
+        'u' => (float) $item->final_quantity,
+        'v' => (float) $item->total_cost,
+    ];
+    $pickLines = collect()
+        ->merge($onlyInA->map(fn ($row) => $row['a']))
+        ->merge($onlyInB->map(fn ($row) => $row['a']))
+        ->merge($changed->map(fn ($row) => $row['a']))
+        ->merge($changed->map(fn ($row) => $row['b']))
+        ->merge($unchanged->map(fn ($row) => $row['a']))
+        ->mapWithKeys(fn ($item) => [(string) $item->id => $pickLine($item)]);
+
+    $checkboxClass = 'h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500';
 @endphp
 
 <x-admin-layout>
     <x-slot name="header">
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-4">
             <h2 class="font-semibold text-xl text-gray-800 leading-tight">
                 {{ __('Compare Orders') }}
             </h2>
-            <a href="{{ route('orders.index') }}"
-               class="inline-flex items-center rounded bg-gray-200 px-4 py-2 text-sm font-bold text-gray-700 hover:bg-gray-300">
-                Back to Orders
-            </a>
+            <div class="flex items-center gap-2">
+                <x-christmas-sales-toggle :urls="[route('orders.christmas-sales', $orderA), route('orders.christmas-sales', $orderB)]" />
+                <a href="{{ route('orders.index') }}"
+                   class="inline-flex items-center rounded bg-gray-200 px-4 py-2 text-sm font-bold text-gray-700 hover:bg-gray-300">
+                    Back to Orders
+                </a>
+            </div>
         </div>
     </x-slot>
 
     <div class="py-12">
-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
+        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6"
+             x-data="compareSelection(@js($pickLines), { a: {{ $orderA->id }}, b: {{ $orderB->id }} })">
 
             @if(session('error'))
                 <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -183,8 +209,9 @@
                 @endif
             </div>
 
-            {{-- The headline: ordered in one, not the other --}}
-            <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {{-- The headline: ordered in one, not the other. Stacked, not side by side, --}}
+            {{-- so each row has room for a readable sales chart. --}}
+            <div class="grid grid-cols-1 gap-6">
                 @foreach([
                     ['title' => 'Only in Order A', 'subtitle' => 'Not ordered in Order B', 'rows' => $onlyInA, 'order' => $orderA, 'tone' => 'red'],
                     ['title' => 'Only in Order B', 'subtitle' => 'Not ordered in Order A', 'rows' => $onlyInB, 'order' => $orderB, 'tone' => 'green'],
@@ -221,6 +248,16 @@
                                 <table class="min-w-full divide-y divide-gray-200">
                                     <thead class="bg-gray-50">
                                         <tr>
+                                            @if($canPick)
+                                                @php $panelIds = $panel['rows']->map(fn ($row) => (string) $row['a']->id)->values(); @endphp
+                                                <th class="w-10 px-4 py-2">
+                                                    <input type="checkbox"
+                                                           class="{{ $checkboxClass }}"
+                                                           title="Pick every line in this panel"
+                                                           :checked="allPicked(@js($panelIds))"
+                                                           @change="$event.target.checked ? pickMany(@js($panelIds)) : unpickMany(@js($panelIds))">
+                                                </th>
+                                            @endif
                                             <th class="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Product</th>
                                             <th class="px-4 py-2 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
                                                 Sales @if($panelWeeks)<span class="normal-case">({{ $panelWeeks }}wk)</span>@endif
@@ -231,18 +268,28 @@
                                     </thead>
                                     <tbody class="divide-y divide-gray-200">
                                         @foreach($panel['rows'] as $row)
-                                            <tr class="hover:bg-gray-50">
+                                            <tr class="hover:bg-gray-50" :class="picked('{{ $row['a']->id }}') && 'bg-indigo-50'">
+                                                @if($canPick)
+                                                    <td class="px-4 py-2">
+                                                        <input type="checkbox"
+                                                               class="{{ $checkboxClass }}"
+                                                               :checked="picked('{{ $row['a']->id }}')"
+                                                               @change="toggle('{{ $row['a']->id }}')">
+                                                    </td>
+                                                @endif
                                                 <td class="px-4 py-2">
                                                     <div class="text-sm font-medium text-gray-900">{{ $row['name'] }}</div>
                                                     <div class="text-xs text-gray-500">{{ $row['supplierCode'] }}</div>
+                                                    <div class="mt-0.5 text-xs" data-christmas-product="{{ $row['a']->product_id }}" hidden></div>
                                                 </td>
                                                 <td class="px-4 py-2">
-                                                    <x-sales-sparkline :weeks="$row['weeklySales']" :avg="$row['avgWeeklySales']" />
+                                                    <x-sales-sparkline :weeks="$row['weeklySales']" :avg="$row['avgWeeklySales']" :product="$row['a']->product_id" size="lg" />
                                                 </td>
                                                 <td class="whitespace-nowrap px-4 py-2 text-right">
                                                     <x-order-compare-stock :stock="$row['stock']" />
                                                 </td>
-                                                <td class="whitespace-nowrap px-4 py-2 text-right text-sm text-gray-700">
+                                                {{-- Wraps ("1 cases" / "(6 units)") so the row still fits when the Christmas toggle widens the sparkline. --}}
+                                                <td class="px-4 py-2 text-right text-sm text-gray-700">
                                                     {{ $qtyLabel($row['a']) }}
                                                 </td>
                                             </tr>
@@ -261,7 +308,10 @@
                     <div class="flex items-center justify-between">
                         <div>
                             <h3 class="text-sm font-semibold text-gray-900">In both, quantity changed</h3>
-                            <p class="text-xs text-gray-600">Change from Order A to Order B</p>
+                            <p class="text-xs text-gray-600">
+                                Change from Order A to Order B
+                                @if($canPick) &mdash; tick the quantity you want, from A or from B @endif
+                            </p>
                         </div>
                         <span class="inline-flex rounded-full bg-gray-200 px-2 py-1 text-xs font-semibold text-gray-800">
                             {{ $changed->count() }}
@@ -295,16 +345,27 @@
                                         <td class="px-6 py-3">
                                             <div class="text-sm font-medium text-gray-900">{{ $row['name'] }}</div>
                                             <div class="text-xs text-gray-500">{{ $row['supplierCode'] }}</div>
+                                            <div class="mt-0.5 text-xs" data-christmas-product="{{ $row['a']->product_id }}" hidden></div>
                                         </td>
                                         <td class="whitespace-nowrap px-6 py-3 text-right">
                                             <x-order-compare-stock :stock="$row['stock']" />
                                         </td>
-                                        <td class="whitespace-nowrap px-6 py-3 text-sm text-gray-700">
-                                            {{ $qtyLabel($row['a']) }}
-                                        </td>
-                                        <td class="whitespace-nowrap px-6 py-3 text-sm text-gray-700">
-                                            {{ $qtyLabel($row['b']) }}
-                                        </td>
+                                        @foreach(['a', 'b'] as $side)
+                                            <td class="whitespace-nowrap px-6 py-3 text-sm text-gray-700"
+                                                :class="picked('{{ $row[$side]->id }}') && 'bg-indigo-50'">
+                                                @if($canPick)
+                                                    <label class="inline-flex cursor-pointer items-center gap-2">
+                                                        <input type="checkbox"
+                                                               class="{{ $checkboxClass }}"
+                                                               :checked="picked('{{ $row[$side]->id }}')"
+                                                               @change="toggle('{{ $row[$side]->id }}')">
+                                                        <span>{{ $qtyLabel($row[$side]) }}</span>
+                                                    </label>
+                                                @else
+                                                    {{ $qtyLabel($row[$side]) }}
+                                                @endif
+                                            </td>
+                                        @endforeach
                                         <td class="whitespace-nowrap px-6 py-3">
                                             <span class="text-sm font-semibold {{ $delta > 0 ? 'text-green-600' : 'text-orange-600' }}">
                                                 {{ $delta > 0 ? '↑' : '↓' }} {{ $deltaText }} units
@@ -348,10 +409,17 @@
                     <div x-show="open" x-cloak class="border-t border-gray-200">
                         <ul class="divide-y divide-gray-200">
                             @foreach($unchanged as $row)
-                                <li class="flex items-center justify-between px-6 py-2">
-                                    <div class="min-w-0 pr-4">
+                                <li class="flex items-center justify-between px-6 py-2" :class="picked('{{ $row['a']->id }}') && 'bg-indigo-50'">
+                                    <div class="flex min-w-0 items-center gap-3 pr-4">
+                                        @if($canPick)
+                                            <input type="checkbox"
+                                                   class="{{ $checkboxClass }}"
+                                                   :checked="picked('{{ $row['a']->id }}')"
+                                                   @change="toggle('{{ $row['a']->id }}')">
+                                        @endif
                                         <span class="text-sm text-gray-900">{{ $row['name'] }}</span>
                                         <span class="ml-2 text-xs text-gray-500">{{ $row['supplierCode'] }}</span>
+                                        <span class="ml-2 text-xs" data-christmas-product="{{ $row['a']->product_id }}" hidden></span>
                                     </div>
                                     <div class="flex items-center gap-4 whitespace-nowrap">
                                         <span class="text-xs text-gray-500">
@@ -366,6 +434,110 @@
                 </div>
             @endif
 
+            @if($canPick)
+                {{-- Picked lines become one draft order. Sticky so the button follows the tables. --}}
+                <form method="POST"
+                      action="{{ route('orders.compare.selection') }}"
+                      x-show="selected.length > 0"
+                      x-cloak
+                      class="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-t-lg border border-gray-200 bg-white px-6 py-3 shadow-lg">
+                    @csrf
+                    <input type="hidden" name="a" value="{{ $orderA->id }}">
+                    <input type="hidden" name="b" value="{{ $orderB->id }}">
+                    <template x-for="id in selected" :key="id">
+                        <input type="hidden" name="items[]" :value="id">
+                    </template>
+
+                    <div class="text-sm text-gray-700">
+                        <span class="font-semibold text-gray-900" x-text="selected.length"></span>
+                        <span x-text="selected.length === 1 ? 'line picked' : 'lines picked'"></span>
+                        <span class="text-gray-500">
+                            &mdash; <span x-text="units(totals.units)"></span> units,
+                            &euro;<span x-text="totals.value.toFixed(2)"></span>
+                        </span>
+                        <span class="block text-xs text-gray-500">
+                            <span x-text="totals.fromA"></span> from order #{{ $orderA->id }},
+                            <span x-text="totals.fromB"></span> from order #{{ $orderB->id }}.
+                            Each line keeps the quantity of the order it was picked from.
+                        </span>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-3">
+                        <label class="flex items-center gap-2 text-xs font-medium text-gray-700">
+                            Delivery date
+                            <input type="date"
+                                   name="order_date"
+                                   value="{{ old('order_date', optional($orderA->order_date)->format('Y-m-d')) }}"
+                                   required
+                                   class="rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+                        </label>
+                        <button type="button"
+                                @click="selected = []"
+                                class="text-sm text-gray-500 underline hover:text-gray-700">
+                            Clear
+                        </button>
+                        <button type="submit"
+                                class="inline-flex items-center rounded bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700">
+                            Create draft order from picked lines
+                        </button>
+                    </div>
+                </form>
+            @endif
+
         </div>
     </div>
+
+    @push('scripts')
+    <script>
+        document.addEventListener('alpine:init', () => {
+            // lines: { orderItemId: { p: productId, o: orderSessionId, u: units, v: value } }
+            Alpine.data('compareSelection', (lines, orders) => ({
+                selected: [],
+
+                picked(id) {
+                    return this.selected.includes(String(id));
+                },
+
+                // One product at most once: ticking it in one order unticks it in the other.
+                toggle(id) {
+                    id = String(id);
+                    if (this.picked(id)) {
+                        this.selected = this.selected.filter((s) => s !== id);
+                        return;
+                    }
+                    const product = lines[id]?.p;
+                    this.selected = [...this.selected.filter((s) => lines[s]?.p !== product), id];
+                },
+
+                pickMany(ids) {
+                    ids.map(String).filter((id) => !this.picked(id)).forEach((id) => this.toggle(id));
+                },
+
+                unpickMany(ids) {
+                    const drop = new Set(ids.map(String));
+                    this.selected = this.selected.filter((s) => !drop.has(s));
+                },
+
+                allPicked(ids) {
+                    return ids.length > 0 && ids.every((id) => this.picked(id));
+                },
+
+                get totals() {
+                    return this.selected.reduce((t, id) => {
+                        const line = lines[id] || { u: 0, v: 0, o: null };
+                        t.units += line.u;
+                        t.value += line.v;
+                        if (line.o === orders.a) t.fromA++;
+                        if (line.o === orders.b) t.fromB++;
+                        return t;
+                    }, { units: 0, value: 0, fromA: 0, fromB: 0 });
+                },
+
+                units(n) {
+                    return Number.isInteger(n) ? String(n) : n.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+                },
+            }));
+        });
+    </script>
+    @endpush
 </x-admin-layout>
