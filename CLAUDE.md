@@ -181,6 +181,7 @@ For a complete list of all features with detailed descriptions, see **[Features 
 
 **Analytics & Reporting**
 - Sales Accounting Reports
+- Supplier Sales (`/management/supplier-sales`: one supplier's products ranked by sales, weekly graph per product, steady strong sellers picked out; defaults to all Udea accounts; managers and admins)
 - Bank Statement Analysis
 - Cash Reconciliation / Till count (`/shop/till-count` and `/cash-reconciliation`: one form, PIN or password identifies the counter, stable `tills`, one variance formula in `TillCountService`)
 
@@ -263,6 +264,7 @@ php artisan optimize:clear     # Clear caches
 - **Customer Requests**: [Customer Requests](./docs/features/customer-requests.md) - Public board, login-gated writes, line status lifecycle, delivery put-aside flag
 - **Order Comparison**: [Order Comparison & Difference Orders](./docs/features/order-management/order-comparison.md) - Comparing two orders, creating an order from the difference, or from lines picked off both
 - **Dynamis Pricing**: [Dynamis Invoice Pricing](./docs/features/dynamis-pricing.md) - PDF parser, guide RRP formula (PHP + mirrored in the office page's JS and the Shop screen's `dynamis-pricing.js`), box counts, `FruitVegPriceService` as the one F&V till price write
+- **Supplier Sales**: [Supplier Sales](./docs/features/supplier-sales-analysis.md) - `SupplierSalesAnalysisService`, how steadiness / strong / trend are worked out, threshold constants, why weeks are bucketed in PHP
 - **Electricity**: [Electricity](./docs/features/electricity.md) - Neutral bill shape, `FlogasBillParser` quirks, checks, how monthly kWh and cost are derived, adding a provider parser
 - **Udea Pallet Space**: [Udea Pallet Volumes](./docs/features/udea-pallet-volumes.md) - Basket-only data source, sync page, order-page pallet fill
 - **Features**: [Features Index](./docs/FEATURES_INDEX.md)

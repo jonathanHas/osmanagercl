@@ -1090,6 +1090,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/sales-review', [\App\Http\Controllers\Management\SalesReviewController::class, 'index'])
             ->name('sales-review.index');
 
+        // Supplier Sales (one supplier's products ranked by sales and consistency)
+        Route::get('/supplier-sales', [\App\Http\Controllers\Management\SupplierSalesController::class, 'index'])
+            ->name('supplier-sales.index');
+
         // Profit & Loss
         Route::get('/profit-loss', [\App\Http\Controllers\Management\ProfitLossController::class, 'index'])
             ->name('profit-loss.index');

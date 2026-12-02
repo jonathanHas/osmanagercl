@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **📈 Supplier Sales** (2026-12-02)
+  - New page at Financial → **Supplier Sales** (`/management/supplier-sales`, managers and admins): pick a supplier (all Udea accounts by default) and a period of 13, 26 or 52 weeks to see every product it sold, with a weekly sales graph, units, revenue, weeks sold, steadiness, trend and current stock. The default view lists the **steady strong sellers**; Rising, Falling and Occasional views, category, search and stocked-only filters are there too. Click a graph for the larger chart. See `docs/features/supplier-sales-analysis.md`.
 - **📋 Compare Orders: pick lines from both orders** (2026-12-02)
   - Every row on `/orders/compare` has a checkbox; on "quantity changed" rows tick the Order A or the Order B quantity. A sticky bar totals the picked lines and **Create draft order from picked lines** makes one draft from them, each line at the quantity of the order it came from.
 - **🎄 Christmas sales, on request** (2026-12-02)

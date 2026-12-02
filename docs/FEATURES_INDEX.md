@@ -870,6 +870,18 @@ Complete invoice and supplier data migration from legacy OSAccounts system.
 
 ## Analytics & Reporting
 
+### Supplier Sales (NEW! 2026-12-02)
+One supplier's products ranked by sales, with a weekly graph and consistency measures per product (`/management/supplier-sales`, admins and managers).
+- **Supplier Choice**: "Udea (all)" covers the three Udea accounts; any single POS supplier can be picked instead
+- **Period**: 13, 26 or 52 complete weeks ending on a chosen week
+- **Steady Strong Sellers**: top quarter by average weekly units, sold in at least 90% of weeks, with even weekly sales; also Rising, Falling and Occasional views
+- **Product Pictures**: till photo or supplier picture on every row, larger on hover
+- **Per-Product Graph**: weekly sales sparkline with the current stock point; click for the larger chart with range buttons and daily breakdown
+- **Measures**: units, revenue, weeks sold, steadiness, trend, current stock; filter by category, search, stocked only
+- **Fast**: reads `sales_daily_summary` only (0.3 s for the Udea range over 52 weeks), cached for 10 minutes
+
+📖 [Supplier Sales Documentation](./features/supplier-sales-analysis.md)
+
 ### Stock Valuation
 Point-in-time valuation of stock on hand, for accounts and internal reporting (`/management/stock-valuation`).
 - **Live View**: current value of all stock by category, with drill-down to individual products
