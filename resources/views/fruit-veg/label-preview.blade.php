@@ -5,9 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Fruit & Veg Labels - Preview</title>
     <style>
+        /* The sheet is laid out edge to edge: .page is the full 210 x 297mm and
+           carries its own 2mm padding, so the print margin must be 0. With a
+           print margin the page div is taller than the printable area and its
+           tail spills onto an extra sheet. */
         @page {
             size: A4;
-            margin: 5mm;
+            margin: 0;
         }
 
         body {
@@ -25,6 +29,7 @@
             background: white;
             box-shadow: 0 0 5mm rgba(0,0,0,0.1);
             box-sizing: border-box;
+            overflow: hidden;
         }
 
         @media print {
@@ -58,8 +63,12 @@
             padding: 2mm;
             height: 100%;
             box-sizing: border-box;
+            /* Rows keep the label's own height instead of stretching to fill the page. */
+            align-content: start;
         }
 
+        /* 32mm + 2 x 4mm padding = 40mm per sign, so 7 rows (283mm with gaps)
+           fit an A4 sheet and 8 do not: see the chunk size below. */
         .label {
             padding: 4mm;
             height: 32mm;
@@ -203,7 +212,10 @@
     @endif
 
     @php
-        $chunks = $products->chunk(16); // 16 labels per page (4x4 grid)
+        // 14 signs per sheet: 2 columns x 7 rows of 40mm. It was 16, and the
+        // eighth row ran off the bottom of the sheet under the next page.
+        $perPage = 14;
+        $chunks = $products->chunk($perPage);
     @endphp
 
     @foreach($chunks as $chunk)
@@ -233,8 +245,8 @@
             </div>
             @endforeach
 
-            @if($chunk->count() < 16)
-                @for($i = $chunk->count(); $i < 16; $i++)
+            @if($chunk->count() < $perPage)
+                @for($i = $chunk->count(); $i < $perPage; $i++)
                 <div class="label" style="visibility: hidden;"></div>
                 @endfor
             @endif

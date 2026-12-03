@@ -37,7 +37,7 @@ The Fruit & Vegetables (F&V) system is a specialized module designed for organic
 - **Transaction Safety**: Separate transaction management for each database connection ensures atomic updates
 
 ### 4. Label Printing System
-- **Modern Label Layout**: 2-column × 8-row layout with 16 labels per A4 page
+- **Modern Label Layout**: 2-column × 7-row layout with 14 signs per A4 page (each sign is 40mm tall; 8 rows do not fit, fixed 2026-12-03)
 - **Optimized for Cutting**: Enhanced padding (4mm) and margins (2mm) for easy label cutting
 - **Clean Design**: Borderless labels with improved cutting margins for professional appearance
 - **Professional Typography**: Modern font stack with Segoe UI, Roboto, Ubuntu fallbacks
@@ -633,7 +633,7 @@ Route::prefix('fruit-veg')->name('fruit-veg.')->group(function () {
 ## Organic Certification Compliance
 
 ### Label Design Specifications
-- **Layout**: 2 columns × 8 rows = 16 labels per A4 page
+- **Layout**: 2 columns × 7 rows = 14 signs per A4 page, print margin 0 (the sheet carries its own padding)
 - **Dimensions**: 32mm height per label with minimal borders
 - **Spacing**: 0.5mm gaps between labels for easy cutting
 - **Typography**: Modern font stack (Segoe UI, Roboto, Ubuntu, Helvetica Neue)
