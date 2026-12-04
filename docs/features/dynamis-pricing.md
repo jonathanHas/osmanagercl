@@ -187,6 +187,37 @@ use beside the boxes. Managers and admins only (`role:manager,admin`), reached f
   **New product**, transport and markup, **Apply ticked** and the barcoded lines list.
 - The formula is a third copy (see [The formula](#the-formula)).
 
+## On the F&V order review
+
+Added 2026-12-04. Dynamis orders are placed outside the app, so the imported invoices are
+the only record of what was bought and when. The Fruit & Veg order generator
+(`/fruit-veg/orders`, where the order is worked out from sales) reads that record so
+whoever is ordering can see whether a slow seller came last week or weeks ago:
+
+- **On the graph**: an amber bar behind the blue sales line in each week the product was
+  on a Dynamis invoice. Its height is the amount delivered in the units the till sells
+  (kilos for a per-kg product, pieces for one sold each), so it compares with the sales
+  points. When that amount is not known (a box nobody has counted, or a skipped line) a
+  short pale bar marks the week instead; the tooltip says `Ordered from Dynamis: 2 boxes
+  (till units unknown)`.
+- **Under the graph**: `Dynamis 9 Nov (3 weeks ago) · 2 boxes · 10 kg`. Managers and admins
+  get it as a link to the invoice's pricing page (or to the docket for an XLSX import);
+  other users see plain text, because the deliveries pages are manager-only. Rows with no
+  Dynamis history show nothing: every F&V product is on the review, including other
+  suppliers' produce.
+- **Sort**: *Longest since Dynamis order* in the review's sort box; products never on a
+  Dynamis invoice go last.
+
+`DynamisOrderHistoryService::forProducts()` reads `delivery_items` of supplier 56 dockets
+(not cancelled; Dynamis dockets stay `draft`), left-joined to `dynamis_pricing_lines` and
+`dynamis_product_links`. A line counts for a product through its own `product_id` or, when
+that is empty, through the remembered link for its Dynamis code, so lines left unlinked on
+an earlier invoice are picked up once the code is matched. Two lines of one product on
+one invoice add up (`2 boxes · 10 kg + 1 box · 5 kg`); the amount is null if any line is
+unknown. The pricing mode and box counts come from the line, else from the link; the older
+XLSX dockets have no pricing lines and fall back to `total_weight` (kg) or
+`ordered_quantity` (pieces).
+
 ## Parser
 
 `DynamisInvoicePdfParserService` runs `pdftotext -layout` (poppler-utils, already required
@@ -199,6 +230,7 @@ imported twice: a second upload opens the existing pricing page.
 
 - `app/Http/Controllers/DynamisPricingController.php`
 - `app/Services/DynamisPricingService.php` – formula, docket creation, link / apply / skip
+- `app/Services/DynamisOrderHistoryService.php` – what each product last came as, for the F&V order review
 - `app/Services/DynamisInvoicePdfParserService.php`
 - `app/Services/FruitVegPriceService.php` – shared till price write (also used by `FruitVegController::updatePrice`)
 - `app/Services/DeliveryDocumentService.php` – files the PDF (extracted from `DeliveryController`)
@@ -210,6 +242,8 @@ imported twice: a second upload opens the existing pricing page.
   `DynamisPricingService::recentInvoices()`, `tests/Feature/Shop/ShopDynamisPricingTest.php`
 - Tests: `tests/Feature/DynamisPricingTest.php`, `tests/Unit/DynamisInvoicePdfParserServiceTest.php`,
   `tests/Unit/DynamisPricingFormulaTest.php`, fixture `tests/Fixtures/dynamis_invoice_FC10006631.txt`
+- Order review history: `resources/views/fruit-veg/partials/order-table.blade.php`, `fruit-veg/orders-review.blade.php`,
+  `tests/Feature/DynamisOrderHistoryServiceTest.php`, `tests/Feature/FruitVegOrderTableViewTest.php`
 
 ## Deploying
 

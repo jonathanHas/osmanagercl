@@ -26,8 +26,18 @@
             $weekUnits = $salesData['week_units'] ?? [];
             $productCode = $product->CODE ?? 'N/A';
             $chartId = $categoryColor . '_' . $index;
+            // When this product was last on a Dynamis invoice (DynamisOrderHistoryService), or null
+            $dynamis = $item['dynamis'] ?? null;
+            $dynamisLast = $dynamis['last'] ?? null;
+            $dynamisUrl = null;
+            if ($dynamisLast && auth()->user()?->hasAnyRole(['manager', 'admin'])) {
+                $dynamisUrl = $dynamisLast['has_pricing']
+                    ? route('deliveries.dynamis-pricing.show', $dynamisLast['delivery_id'])
+                    : route('deliveries.show', $dynamisLast['delivery_id']);
+            }
         @endphp
-        <tr class="hover:bg-{{ $categoryColor }}-50 border-l-4 border-{{ $categoryColor }}-300" style="height: 160px;">
+        <tr class="hover:bg-{{ $categoryColor }}-50 border-l-4 border-{{ $categoryColor }}-300" style="height: 160px;"
+            data-dynamis-last-days="{{ $dynamisLast ? $dynamisLast['days_ago'] : '' }}">
             <!-- Image -->
             <td class="px-4 py-3">
                 <div class="w-10 h-10 rounded overflow-hidden bg-gray-100">
@@ -82,10 +92,24 @@
                         data-peak-weekly="{{ $peakWeekly }}"
                         data-product-id="{{ $product->ID ?? '' }}"
                         data-product-name="{{ $safeProductName }}"
+                        data-dynamis-weeks="{{ json_encode($dynamis['weeks'] ?? []) }}"
                         title="Press a week to see its sales day by day"
                         class="w-full h-full cursor-pointer"
                     ></canvas>
                 </div>
+                @if($dynamisLast)
+                    @php
+                        $dynamisCaption = 'Dynamis '.$dynamisLast['date']->format('j M').' ('.$dynamisLast['ago'].') · '.$dynamisLast['text'];
+                        $dynamisTitle = 'Last on a Dynamis invoice'.($dynamisLast['invoice_number'] ? ' '.$dynamisLast['invoice_number'] : '').': '.$dynamisLast['date']->format('D j M Y');
+                    @endphp
+                    <div class="dynamis-last mt-1 text-center text-[11px] text-amber-700 truncate" title="{{ $dynamisTitle }}">
+                        @if($dynamisUrl)
+                            <a href="{{ $dynamisUrl }}" target="_blank" rel="noopener" class="hover:underline">{{ $dynamisCaption }}</a>
+                        @else
+                            {{ $dynamisCaption }}
+                        @endif
+                    </div>
+                @endif
             </td>
 
             <!-- Suggested Order -->

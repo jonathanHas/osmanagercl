@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **🥑 Dynamis history on the F&V order review** (2026-12-04)
+  - Each product's weekly sales graph on `/fruit-veg/orders` now carries an amber bar in every week it was on a Dynamis invoice, sized in the units the till sells so it compares with the sales points, and a caption under the graph such as `Dynamis 9 Nov (3 weeks ago) · 2 boxes · 10 kg` (a link to the invoice's pricing page for managers and admins). A new sort, **Longest since Dynamis order**, brings the products not ordered for longest to the top. Read from the imported Dynamis dockets; nothing new to enter. See `docs/features/dynamis-pricing.md`.
 - **🔎 Press a week on an order graph** (2026-12-04)
   - On the order review, the Christmas review and the F&V order review, pressing a week on a product's sales graph opens that week: a bar per day, and a day × hour grid showing when in the day it sold. Prev / Next step through weeks, a day bar lists its transactions, **Weekly** shows the longer history. Loaded only on the press, so the pages open as fast as before. The days add up to the graph's weekly figure (Kitchen and Coffee transfers left out, refunds taken off). The same week view now appears wherever the sales popup is used (products, Supplier Sales, destock review). See `docs/features/order-management/order-generation.md`.
 

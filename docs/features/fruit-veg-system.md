@@ -116,8 +116,9 @@ Supplier-agnostic order generation based on historical sales data for all F&V pr
 - **Sales Metrics**: Total sales, weekly average, and peak weekly sales
 - **Visual Charts**: Mini line charts showing weekly sales trends with average line indicator (dashed)
 - **Press a week** (2026-12-04): pressing a point opens that week day by day with a day × hour grid, loaded on the press. See [Order Generation](./order-management/order-generation.md#2026-12-04-press-a-week-on-a-graph-that-week-day-by-day)
+- **Dynamis history** (2026-12-04): a product that has been on a Dynamis invoice shows an amber bar on its graph in each week it was delivered and a caption under the graph, `Dynamis 9 Nov (3 weeks ago) · 2 boxes · 10 kg`, linking to that invoice's pricing page (managers and admins; plain text otherwise). Rows with no Dynamis history show nothing. See [Dynamis Invoice Pricing](./dynamis-pricing.md#on-the-fv-order-review)
 - **Editable Quantities**: +/- buttons and input field to adjust suggested quantities
-- **Client-Side Sorting**: Sort by sales volume or product name without page reload
+- **Client-Side Sorting**: Sort by sales volume, product name or **Longest since Dynamis order** (products never on a Dynamis invoice last) without page reload
 
 **Weekly Analytics:**
 - Weekly average calculation displayed as `/wk`
@@ -126,6 +127,7 @@ Supplier-agnostic order generation based on historical sales data for all F&V pr
   - Blue line showing weekly sales
   - Dashed grey horizontal line indicating the weekly average
   - Grey points for zero-sales weeks, blue for actual sales
+  - Amber bars behind the line for weeks with a Dynamis delivery, sized in the units the till sells (kg or pieces) so they compare with the sales points; a short pale bar when that amount is not known
 
 **Access:**
 - Dashboard: "Generate Order" button on F&V dashboard
@@ -133,6 +135,7 @@ Supplier-agnostic order generation based on historical sales data for all F&V pr
 
 **Technical Implementation:**
 - Controller: `FruitVegController::orders()` and `generateOrder()`
+- Dynamis history: `DynamisOrderHistoryService::forProducts()` (reads `delivery_items` of supplier 56 dockets)
 - Views: `fruit-veg/orders.blade.php`, `fruit-veg/orders-review.blade.php`
 - Data Source: `sales_daily_summary` table (pre-aggregated for performance)
 

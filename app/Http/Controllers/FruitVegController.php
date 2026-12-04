@@ -12,6 +12,7 @@ use App\Models\VegLabelPrintBatch;
 use App\Models\VegPrintQueue;
 use App\Models\ZebraLabel;
 use App\Repositories\OptimizedSalesRepository;
+use App\Services\DynamisOrderHistoryService;
 use App\Services\FruitVegPriceService;
 use App\Services\ProductThumbnailService;
 use App\Services\SalesDataSyncService;
@@ -51,14 +52,18 @@ class FruitVegController extends Controller
 
     protected SalesDataSyncService $salesDataSyncService;
 
+    /** When each product was last on a Dynamis invoice, for the order review. */
+    protected DynamisOrderHistoryService $dynamisOrderHistory;
+
     /**
      * Create a new controller instance.
      */
-    public function __construct(OptimizedSalesRepository $optimizedSalesRepository, TillVisibilityService $tillVisibilityService, SalesDataSyncService $salesDataSyncService)
+    public function __construct(OptimizedSalesRepository $optimizedSalesRepository, TillVisibilityService $tillVisibilityService, SalesDataSyncService $salesDataSyncService, DynamisOrderHistoryService $dynamisOrderHistory)
     {
         $this->optimizedSalesRepository = $optimizedSalesRepository;
         $this->tillVisibilityService = $tillVisibilityService;
         $this->salesDataSyncService = $salesDataSyncService;
+        $this->dynamisOrderHistory = $dynamisOrderHistory;
     }
 
     /**
@@ -1891,6 +1896,12 @@ class FruitVegController extends Controller
             $currentWeek->addWeek();
         }
 
+        // When each product was last on a Dynamis invoice (shown on its chart)
+        $dynamisHistory = $this->dynamisOrderHistory->forProducts(
+            $salesData->pluck('product_id')->filter()->map(fn ($id) => (string) $id)->unique()->values()->all(),
+            array_keys($weekLabels)
+        );
+
         // Process products and calculate suggestions
         $fruitProducts = collect();
         $vegetableProducts = collect();
@@ -1938,6 +1949,7 @@ class FruitVegController extends Controller
                     'week_labels' => $weekLabelsForProduct,
                     'week_units' => $weekUnits,
                 ],
+                'dynamis' => $dynamisHistory[(string) $product->ID] ?? null,
             ];
 
             // Group by category
@@ -2052,6 +2064,12 @@ class FruitVegController extends Controller
                     $currentWeek->addWeek();
                 }
 
+                // When each product was last on a Dynamis invoice (shown on its chart)
+                $dynamisHistory = $this->dynamisOrderHistory->forProducts(
+                    $salesData->pluck('product_id')->filter()->map(fn ($id) => (string) $id)->unique()->values()->all(),
+                    array_keys($weekLabels)
+                );
+
                 $this->sendFvStreamEvent('progress', 'processing_products', 'Processing '.$salesData->count().' products...', 55);
 
                 $fruitProducts = collect();
@@ -2096,6 +2114,7 @@ class FruitVegController extends Controller
                             'week_labels' => $weekLabelsForProduct,
                             'week_units' => $weekUnits,
                         ],
+                        'dynamis' => $dynamisHistory[(string) $product->ID] ?? null,
                     ];
 
                     match ($sale->category_id) {

@@ -54,6 +54,7 @@
                         <select id="order-sort" class="border-gray-300 rounded-md text-sm focus:ring-green-500 focus:border-green-500">
                             <option value="sales">Sales ↓</option>
                             <option value="name">Name A-Z</option>
+                            <option value="dynamis">Longest since Dynamis order</option>
                         </select>
                     </div>
                 </div>
@@ -152,6 +153,13 @@
                                 const nameA = a.querySelector('td:nth-child(2) a')?.textContent?.trim() || '';
                                 const nameB = b.querySelector('td:nth-child(2) a')?.textContent?.trim() || '';
                                 return nameA.localeCompare(nameB);
+                            } else if (sortBy === 'dynamis') {
+                                // Longest since a Dynamis invoice first; never-on-an-invoice rows last.
+                                const days = r => {
+                                    const v = parseInt(r.dataset.dynamisLastDays);
+                                    return Number.isNaN(v) ? -1 : v;
+                                };
+                                return days(b) - days(a);
                             } else {
                                 // Sort by sales (descending)
                                 const salesA = parseInt(a.querySelector('td:nth-child(3) .text-2xl')?.textContent?.replace(/,/g, '') || '0');
@@ -172,24 +180,47 @@
                 const weekUnits = JSON.parse(canvas.dataset.weekUnits || '[]');
                 const avgWeekly = parseFloat(canvas.dataset.avgWeekly) || 0;
                 const peakWeekly = parseFloat(canvas.dataset.peakWeekly) || 0;
+                // Dynamis invoices per week, aligned with weekLabels: null, or {units, text}.
+                // units is the amount in the units the till sells (kg or pieces), null when unknown.
+                const dynamisWeeks = JSON.parse(canvas.dataset.dynamisWeeks || '[]');
+                const hasDynamis = dynamisWeeks.some(Boolean);
 
                 // Create average line data (same value for each week)
                 const averageLineData = weekLabels.map(() => avgWeekly);
 
-                // Calculate chart max
+                // Calculate chart max (ordered amounts share the sales scale)
                 const salesMax = weekUnits.length ? Math.max(...weekUnits) : 0;
-                const chartMax = Math.max(salesMax, avgWeekly, peakWeekly, 1) * 1.15;
+                const dynamisMax = Math.max(0, ...dynamisWeeks.filter(w => w && w.units !== null).map(w => w.units));
+                const chartMax = Math.max(salesMax, avgWeekly, peakWeekly, dynamisMax, 1) * 1.15;
+                // A docket whose amount in till units is unknown gets a short marker bar
+                const markerValue = chartMax * 0.12;
 
                 // Set point colors - grey for 0 sales, blue otherwise
                 const primaryColor = 'rgb(59, 130, 246)';
                 const greyColor = 'rgb(203, 213, 225)';
                 const pointBackgroundColors = weekUnits.map(v => v === 0 ? greyColor : primaryColor);
 
+                const datasets = [];
+                if (hasDynamis) {
+                    // Amber bars behind the sales line: what came from Dynamis that week
+                    datasets.push({
+                        type: 'bar',
+                        label: 'Dynamis',
+                        data: weekLabels.map((_, i) => dynamisWeeks[i] ? (dynamisWeeks[i].units ?? markerValue) : null),
+                        backgroundColor: weekLabels.map((_, i) => dynamisWeeks[i] && dynamisWeeks[i].units === null ? 'rgba(245, 158, 11, 0.18)' : 'rgba(245, 158, 11, 0.35)'),
+                        borderColor: 'rgb(217, 119, 6)',
+                        borderWidth: 1,
+                        maxBarThickness: 18,
+                        barPercentage: 0.5,
+                        order: 3
+                    });
+                }
+
                 const chart = new Chart(canvas, {
                     type: 'line',
                     data: {
                         labels: weekLabels,
-                        datasets: [
+                        datasets: datasets.concat([
                             {
                                 label: 'Average weekly',
                                 data: averageLineData,
@@ -217,7 +248,7 @@
                                 tension: 0.3,
                                 order: 2
                             }
-                        ]
+                        ])
                     },
                     options: {
                         responsive: true,
@@ -239,6 +270,10 @@
                                 displayColors: false,
                                 callbacks: {
                                     label: function(context) {
+                                        if (context.dataset.label === 'Dynamis') {
+                                            const w = dynamisWeeks[context.dataIndex];
+                                            return w ? 'Ordered from Dynamis: ' + w.text + (w.units === null ? ' (till units unknown)' : '') : null;
+                                        }
                                         if (context.dataset.label === 'Average weekly') {
                                             return `Avg weekly: ${avgWeekly.toFixed(1)} units`;
                                         }
@@ -257,6 +292,9 @@
                         scales: {
                             x: {
                                 display: true,
+                                // Half a slot of room at each end, so a bar is never clipped
+                                // and a one-week chart sits in the middle (a line chart leaves this off)
+                                offset: true,
                                 grid: { display: false },
                                 ticks: {
                                     font: { size: 9 },
