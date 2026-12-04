@@ -19,7 +19,7 @@ The filters are plain query parameters, so a view can be bookmarked.
 
 Each row starts with the product's picture (hover for a larger one), resolved by `ProductSearchService::imageUrlsByCode()` exactly as the product search does: the till photo if there is one, else the supplier's picture (Udea by barcode), else a grey placeholder. Only the 50 rows on screen are looked up.
 
-Each row then shows the weekly graph (`<x-sales-sparkline size="lg">`), units and peak week, revenue, weeks sold, steadiness, trend and current stock. Clicking a graph opens the larger chart (`<x-sales-chart-modal>`), the same one the product page uses, with the 4 to 104 week range buttons and the daily breakdown. That larger chart always ends at the current week and reads the till's own lines; the row graph covers the chosen period and reads the summary table.
+Each row then shows the weekly graph (`<x-sales-sparkline size="lg">`), units and peak week, revenue, weeks sold, steadiness, trend and current stock. Clicking a graph opens the larger chart (`<x-sales-chart-modal>`), the same one the product page uses, with the 4 to 104 week range buttons and the daily breakdown. That larger chart always ends at the current week and reads the till's own lines; the row graph covers the chosen period and reads the summary table. Its day view (bars plus a day × hour grid) is described in [Order Generation](./order-management/order-generation.md#2026-12-04-press-a-week-on-a-graph-that-week-day-by-day).
 
 The summary cards above the table describe the whole supplier for the period, not the filtered list.
 

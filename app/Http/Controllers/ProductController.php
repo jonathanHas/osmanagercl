@@ -303,6 +303,7 @@ class ProductController extends Controller
             'weeklySales' => $weeklySales,
             'coffeeWeeklySales' => $coffeeWeeklySales,
             'kitchenWeeklySales' => $kitchenWeeklySales,
+            'unit' => $this->salesUnit($product),
             'productName' => $product->NAME,
             'stats' => [
                 'total' => round($totalSales, 1),
@@ -313,6 +314,20 @@ class ProductController extends Controller
                 'totalKitchenSales' => round($totalKitchenSales, 1),
             ],
         ]);
+    }
+
+    /**
+     * What a sale of this product is counted in, for the sales popup: 'kg' or 'units'.
+     * Fruit & veg carry it in vegDetails (ISSCALE is not set on them); anything else by ISSCALE.
+     */
+    private function salesUnit(Product $product): string
+    {
+        $vegUnit = $product->vegDetails?->vegUnit;
+        if ($vegUnit) {
+            return strtolower((string) $vegUnit->abbreviation) === 'kg' ? 'kg' : 'units';
+        }
+
+        return $product->isSoldByWeight() ? 'kg' : 'units';
     }
 
     /**
@@ -340,7 +355,10 @@ class ProductController extends Controller
 
         $endDate = $startDate->copy()->endOfWeek();
 
-        $dailySales = $this->salesRepository->getProductDailySales($id, $weekStart, forceLiveData: true);
+        // Till lines, Kitchen / Coffee transfers left out: the same basis as the daily sales
+        // summary, so the days add up to the weekly point on the order graphs.
+        $breakdown = $this->salesRepository->getProductWeekBreakdown($id, $weekStart);
+        $dailySales = $breakdown['days'];
 
         // Calculate statistics
         $salesValues = array_map(fn ($d) => (float) ($d['units'] ?? 0), $dailySales);
@@ -363,6 +381,8 @@ class ProductController extends Controller
             'weekEnd' => $endDate->format('Y-m-d'),
             'weekLabel' => 'Week of '.$startDate->format('d M'),
             'dailySales' => $dailySales,
+            'hours' => $breakdown['hours'],
+            'unit' => $this->salesUnit($product),
             'productName' => $product->NAME,
             'stats' => [
                 'total' => round($totalSales, 1),

@@ -115,10 +115,28 @@
         </div>
     </div>
 
+    @php
+        // Monday of each week on the graphs, in the order the controller builds the labels.
+        // Same for every product, so it is written once; a pressed point is looked up here.
+        $chartWeekStarts = [];
+        $chartWeek = $salesPeriod['start']->copy()->startOfWeek();
+        while ($chartWeek <= $salesPeriod['end']) {
+            $chartWeekStarts[] = $chartWeek->format('Y-m-d');
+            $chartWeek->addWeek();
+        }
+    @endphp
+
     @push('scripts')
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
+            const chartWeekStarts = @json($chartWeekStarts);
+            // The first and last weeks on the graphs stop at the chosen sales period; the week
+            // view shows the whole Monday-to-Sunday week, so say when the two can differ.
+            const periodStart = @json($salesPeriod['start']->format('Y-m-d'));
+            const periodEnd = @json($salesPeriod['end']->format('Y-m-d'));
+            const periodLabel = @json($salesPeriod['start']->format('j M').' to '.$salesPeriod['end']->format('j M'));
+
             // Client-side sorting
             const sortSelect = document.getElementById('order-sort');
             if (sortSelect) {
@@ -167,7 +185,7 @@
                 const greyColor = 'rgb(203, 213, 225)';
                 const pointBackgroundColors = weekUnits.map(v => v === 0 ? greyColor : primaryColor);
 
-                new Chart(canvas, {
+                const chart = new Chart(canvas, {
                     type: 'line',
                     data: {
                         labels: weekLabels,
@@ -253,8 +271,31 @@
                         }
                     }
                 });
+
+                // Press a week: its sales day by day and hour by hour, fetched on the press.
+                canvas.addEventListener('click', function(e) {
+                    const productId = canvas.dataset.productId;
+                    if (!productId || typeof window.showSalesChartModal !== 'function') return;
+
+                    const hit = chart.getElementsAtEventForMode(e, 'index', { intersect: false }, false);
+                    const weekStart = hit.length ? chartWeekStarts[hit[0].index] : null;
+                    const options = {};
+                    if (weekStart) {
+                        options.weekStart = weekStart;
+                        const lastDay = new Date(weekStart + 'T00:00:00');
+                        lastDay.setDate(lastDay.getDate() + 6);
+                        const weekEnd = lastDay.getFullYear() + '-' + String(lastDay.getMonth() + 1).padStart(2, '0') + '-' + String(lastDay.getDate()).padStart(2, '0');
+                        if (weekStart < periodStart || weekEnd > periodEnd) {
+                            options.note = 'The order graph counts only ' + periodLabel + ', so its point for this week can be lower than the full week shown here.';
+                        }
+                    }
+                    window.showSalesChartModal(productId, canvas.dataset.productName || 'Product', Math.max(chartWeekStarts.length, 8), options);
+                });
             });
         });
     </script>
     @endpush
+
+    {{-- This page loads Chart.js itself (above). --}}
+    <x-sales-chart-modal :load-chart="false" />
 </x-admin-layout>

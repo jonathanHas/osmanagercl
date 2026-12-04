@@ -1,6 +1,9 @@
 {{-- Sales Chart Modal Component --}}
-{{-- Usage: <x-sales-chart-modal /> --}}
-{{-- Trigger: window.showSalesChartModal(productId, productName, initialWeeks) --}}
+{{-- Usage: <x-sales-chart-modal /> (add :load-chart="false" where the page loads Chart.js itself) --}}
+{{-- Trigger: window.showSalesChartModal(productId, productName, initialWeeks, options) --}}
+{{-- options.weekStart ('Y-m-d') opens straight on that week's day view; options.note adds a line under it. --}}
+
+@props(['loadChart' => true])
 
 <!-- Sales Chart Popup Modal -->
 <div id="sales-chart-modal" class="hidden fixed inset-0 bg-black bg-opacity-60 z-50 flex items-center justify-center p-4">
@@ -106,6 +109,9 @@
                 <canvas id="modal-sales-chart"></canvas>
             </div>
 
+            <!-- When in the day it sold: one row per day, one cell per hour (day view only) -->
+            <div id="modal-hour-grid" class="hidden mt-4"></div>
+
             <!-- Transactions List (hidden by default) -->
             <div id="modal-transactions-list" class="hidden overflow-auto" style="height: 400px;">
                 <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
@@ -162,7 +168,12 @@
 
 @once
 @push('scripts')
+{{-- A page that has already loaded Chart.js passes :load-chart="false": a second copy replaces --}}
+{{-- window.Chart and orphans charts drawn with the first (the order review pages draw theirs --}}
+{{-- before this stack is output). --}}
+@if($loadChart)
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+@endif
 <script>
 (function() {
     const modal = document.getElementById('sales-chart-modal');
@@ -198,6 +209,7 @@
     const nextDayBtn = document.getElementById('modal-next-day');
     const weekLabelEl = document.getElementById('modal-week-label');
     const dateLabelEl = document.getElementById('modal-date-label');
+    const hourGridEl = document.getElementById('modal-hour-grid');
 
     if (!modal || !chartCanvas) return;
 
@@ -216,8 +228,26 @@
     let currentDayIndex = null;
     let weeklyDataCache = null;
     let weeklyStatsCache = null;
+    let weeklyInternalCache = { coffee: [], kitchen: [] }; // stock passed to the Coffee dept / Kitchen
     let dailyDataCache = null;
     let dailyStatsCache = null;
+    let hoursCache = null;
+    let currentUnit = 'units';
+    let openedAtWeek = null; // week the modal was opened on, when opened straight at a week
+    let openNote = '';
+
+    function ymd(date) {
+        return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+    }
+
+    function shiftWeek(weekStart, weeks) {
+        const [y, m, d] = weekStart.split('-').map(Number);
+        return ymd(new Date(y, m - 1, d + weeks * 7));
+    }
+
+    function fmtQty(value) {
+        return (Math.round(value * 100) / 100).toLocaleString(undefined, {maximumFractionDigits: 2});
+    }
 
     function showModal() {
         modal.classList.remove('hidden');
@@ -243,6 +273,10 @@
         weeklyStatsCache = null;
         dailyDataCache = null;
         dailyStatsCache = null;
+        hoursCache = null;
+        weeklyInternalCache = { coffee: [], kitchen: [] };
+        openedAtWeek = null;
+        openNote = '';
         updateViewMode();
     }
 
@@ -263,14 +297,10 @@
     }
 
     function updateWeekNavigation() {
-        // Disable prev if at the oldest week, disable next if at the newest week
-        if (prevWeekBtn && weeklyDataCache) {
-            prevWeekBtn.disabled = currentWeekIndex <= 0;
-            prevWeekBtn.classList.toggle('opacity-50', prevWeekBtn.disabled);
-            prevWeekBtn.classList.toggle('cursor-not-allowed', prevWeekBtn.disabled);
-        }
-        if (nextWeekBtn && weeklyDataCache) {
-            nextWeekBtn.disabled = currentWeekIndex >= weeklyDataCache.length - 1;
+        // Weeks are stepped by date, so this works whether or not the weekly view was loaded.
+        // Next stops at the current week.
+        if (nextWeekBtn && currentWeekStart) {
+            nextWeekBtn.disabled = shiftWeek(currentWeekStart, 1) > ymd(new Date());
             nextWeekBtn.classList.toggle('opacity-50', nextWeekBtn.disabled);
             nextWeekBtn.classList.toggle('cursor-not-allowed', nextWeekBtn.disabled);
         }
@@ -302,6 +332,8 @@
         transactionsControlsEl.classList.add('hidden');
         chartContainerEl.classList.add('hidden');
         transactionsListEl.classList.add('hidden');
+        hourGridEl.classList.add('hidden');
+        chartContainerEl.style.height = viewMode === 'daily' ? '210px' : '400px';
 
         if (viewMode === 'weekly') {
             weeklyControlsEl.classList.remove('hidden');
@@ -316,6 +348,7 @@
         } else if (viewMode === 'daily') {
             dailyControlsEl.classList.remove('hidden');
             chartContainerEl.classList.remove('hidden');
+            hourGridEl.classList.remove('hidden');
 
             statTotalLabelEl.textContent = 'Total Sales';
             statPeakLabelEl.textContent = 'Peak Day';
@@ -378,6 +411,8 @@
 
             weeklyDataCache = data.weeklySales;
             weeklyStatsCache = data.stats;
+            weeklyInternalCache = { coffee: data.coffeeWeeklySales || [], kitchen: data.kitchenWeeklySales || [] };
+            currentUnit = data.unit || 'units';
 
             renderWeeklyChart(data.weeklySales);
             updateStats(data.stats, 'weekly');
@@ -402,12 +437,18 @@
 
             const data = await response.json();
 
+            // A slower answer for a week the user has already left must not overwrite the view.
+            if (viewMode !== 'daily' || currentWeekStart !== weekStart || currentProductId !== productId) return;
+
             dailyDataCache = data.dailySales;
             dailyStatsCache = data.stats;
+            hoursCache = data.hours || null;
+            currentUnit = data.unit || 'units';
 
             if (weekLabelEl) weekLabelEl.textContent = data.weekLabel;
 
             renderDailyChart(data.dailySales);
+            renderHourGrid(hoursCache);
             updateStats(data.stats, 'daily');
         } catch (error) {
             console.error('Failed to load daily sales data:', error);
@@ -445,31 +486,54 @@
     function renderWeeklyChart(weeklySales) {
         const labels = weeklySales.map(w => w.label);
         const dataPoints = weeklySales.map(w => parseFloat(w.units) || 0);
-        const maxSales = Math.max(...dataPoints, 1);
+        const coffeePoints = (weeklyInternalCache.coffee || []).map(w => parseFloat(w.units) || 0);
+        const kitchenPoints = (weeklyInternalCache.kitchen || []).map(w => parseFloat(w.units) || 0);
+        const hasCoffee = coffeePoints.some(v => v > 0);
+        const hasKitchen = kitchenPoints.some(v => v > 0);
+        const maxSales = Math.max(...dataPoints, ...(hasCoffee ? coffeePoints : []), ...(hasKitchen ? kitchenPoints : []), 1);
 
         if (modalChart) {
             modalChart.destroy();
         }
+
+        const datasets = [{
+            label: 'Weekly Sales',
+            data: dataPoints,
+            borderColor: 'rgb(79, 70, 229)',
+            backgroundColor: 'rgba(79, 70, 229, 0.1)',
+            borderWidth: 2,
+            tension: 0.3,
+            fill: true,
+            pointRadius: 5,
+            pointHoverRadius: 8,
+            pointBackgroundColor: 'rgb(79, 70, 229)',
+            pointBorderColor: '#fff',
+            pointBorderWidth: 2,
+        }];
+        const internalLine = (label, data, rgb, dash) => ({
+            label: label,
+            data: data,
+            borderColor: `rgb(${rgb})`,
+            backgroundColor: `rgba(${rgb}, 0.1)`,
+            borderWidth: 2,
+            tension: 0.3,
+            fill: false,
+            pointRadius: 4,
+            pointHoverRadius: 6,
+            pointBackgroundColor: `rgb(${rgb})`,
+            pointBorderColor: '#fff',
+            pointBorderWidth: 2,
+            borderDash: dash,
+        });
+        if (hasCoffee) datasets.push(internalLine('Coffee dept', coffeePoints, '168, 85, 247', []));
+        if (hasKitchen) datasets.push(internalLine('Kitchen', kitchenPoints, '249, 115, 22', [4, 2]));
 
         const ctx = chartCanvas.getContext('2d');
         modalChart = new Chart(ctx, {
             type: 'line',
             data: {
                 labels: labels,
-                datasets: [{
-                    label: 'Weekly Sales',
-                    data: dataPoints,
-                    borderColor: 'rgb(79, 70, 229)',
-                    backgroundColor: 'rgba(79, 70, 229, 0.1)',
-                    borderWidth: 2,
-                    tension: 0.3,
-                    fill: true,
-                    pointRadius: 5,
-                    pointHoverRadius: 8,
-                    pointBackgroundColor: 'rgb(79, 70, 229)',
-                    pointBorderColor: '#fff',
-                    pointBorderWidth: 2,
-                }]
+                datasets: datasets
             },
             options: {
                 responsive: true,
@@ -494,7 +558,9 @@
                 },
                 plugins: {
                     legend: {
-                        display: false
+                        display: hasCoffee || hasKitchen,
+                        position: 'top',
+                        labels: { usePointStyle: true, padding: 15, font: { size: 12 } }
                     },
                     tooltip: {
                         backgroundColor: 'rgba(15, 23, 42, 0.9)',
@@ -503,9 +569,9 @@
                         padding: 12,
                         callbacks: {
                             label: function(context) {
-                                return `Sales: ${context.parsed.y.toFixed(1)} units`;
+                                return `${context.dataset.label}: ${fmtQty(context.parsed.y)} ${currentUnit}`;
                             },
-                            afterLabel: function(context) {
+                            footer: function() {
                                 return 'Click to see daily breakdown';
                             }
                         }
@@ -605,7 +671,7 @@
                                 return dailySales[index]?.dayName || context[0].label;
                             },
                             label: function(context) {
-                                return `Sales: ${context.parsed.y.toFixed(1)} units`;
+                                return `Sales: ${fmtQty(context.parsed.y)} ${currentUnit}`;
                             },
                             afterLabel: function(context) {
                                 if (context.parsed.y > 0) {
@@ -635,7 +701,7 @@
                         },
                         title: {
                             display: true,
-                            text: 'Units Sold',
+                            text: currentUnit === 'kg' ? 'Kg sold' : 'Units Sold',
                             font: { size: 12, weight: '500' },
                             color: 'rgb(71, 85, 105)'
                         }
@@ -643,6 +709,51 @@
                 }
             }
         });
+    }
+
+    function renderHourGrid(hours) {
+        hourGridEl.innerHTML = '';
+        if (!hours || !hours.rows) return;
+
+        const max = hours.max > 0 ? hours.max : 1;
+        const cell = 'flex:1 1 0;min-width:0;height:22px;line-height:22px;border-radius:3px;text-align:center;font-size:11px;';
+        const rowLabel = 'flex:0 0 56px;font-size:11px;';
+        let html = '<div class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">When in the day (' + currentUnit + ' per hour)</div>';
+
+        html += '<div style="display:flex;gap:2px;margin-bottom:2px;"><div style="' + rowLabel + '"></div>';
+        for (let h = hours.from; h <= hours.to; h++) {
+            html += '<div class="text-gray-500 dark:text-gray-400" style="' + cell + '">' + String(h).padStart(2, '0') + '</div>';
+        }
+        html += '</div>';
+
+        hours.rows.forEach(row => {
+            html += '<div style="display:flex;gap:2px;margin-bottom:2px;"><div class="text-gray-600 dark:text-gray-300" style="' + rowLabel + 'line-height:22px;">' + row.label + '</div>';
+            row.units.forEach((value, i) => {
+                const hour = String(hours.from + i).padStart(2, '0');
+                const title = row.label + ' ' + hour + ':00 - ' + fmtQty(value) + ' ' + currentUnit;
+                if (value > 0) {
+                    const strength = Math.min(1, value / max);
+                    const alpha = (0.15 + 0.85 * strength).toFixed(2);
+                    const ink = strength > 0.5 ? '#fff' : 'rgb(49, 46, 129)';
+                    html += '<div title="' + title + '" style="' + cell + 'background:rgba(79,70,229,' + alpha + ');color:' + ink + ';">' + fmtQty(value) + '</div>';
+                } else if (value < 0) {
+                    // more refunded than sold in that hour
+                    html += '<div title="' + title + '" style="' + cell + 'background:rgba(220,38,38,0.15);color:rgb(153,27,27);">' + fmtQty(value) + '</div>';
+                } else {
+                    html += '<div title="' + title + '" class="bg-gray-100 dark:bg-gray-700" style="' + cell + '"></div>';
+                }
+            });
+            html += '</div>';
+        });
+
+        if (openNote && currentWeekStart === openedAtWeek) {
+            html += '<div class="text-xs text-gray-500 dark:text-gray-400 mt-2"></div>';
+        }
+
+        hourGridEl.innerHTML = html;
+        if (openNote && currentWeekStart === openedAtWeek) {
+            hourGridEl.lastElementChild.textContent = openNote;
+        }
     }
 
     function renderTransactionsList(transactions) {
@@ -675,6 +786,8 @@
         currentWeekIndex = weekIndex !== null ? weekIndex : findWeekIndex(weekStart);
         dailyDataCache = null;
         dailyStatsCache = null;
+        hoursCache = null;
+        hourGridEl.innerHTML = '';
         updateViewMode();
         fetchAndRenderDailyChart(currentProductId, weekStart);
     }
@@ -697,30 +810,19 @@
         return dailyDataCache.findIndex(d => d.date === date);
     }
 
+    function navigateWeek(step) {
+        if (!currentWeekStart) return;
+        const target = shiftWeek(currentWeekStart, step);
+        if (step > 0 && target > ymd(new Date())) return;
+        showDailyView(target);
+    }
+
     function navigateToPrevWeek() {
-        if (!weeklyDataCache || currentWeekIndex <= 0) return;
-        currentWeekIndex--;
-        const weekData = weeklyDataCache[currentWeekIndex];
-        if (weekData && weekData.week_start) {
-            currentWeekStart = weekData.week_start;
-            dailyDataCache = null;
-            dailyStatsCache = null;
-            fetchAndRenderDailyChart(currentProductId, weekData.week_start);
-            updateWeekNavigation();
-        }
+        navigateWeek(-1);
     }
 
     function navigateToNextWeek() {
-        if (!weeklyDataCache || currentWeekIndex >= weeklyDataCache.length - 1) return;
-        currentWeekIndex++;
-        const weekData = weeklyDataCache[currentWeekIndex];
-        if (weekData && weekData.week_start) {
-            currentWeekStart = weekData.week_start;
-            dailyDataCache = null;
-            dailyStatsCache = null;
-            fetchAndRenderDailyChart(currentProductId, weekData.week_start);
-            updateWeekNavigation();
-        }
+        navigateWeek(1);
     }
 
     function navigateToPrevDay() {
@@ -775,6 +877,7 @@
 
         if (dailyDataCache && dailyStatsCache) {
             renderDailyChart(dailyDataCache);
+            renderHourGrid(hoursCache);
             updateStats(dailyStatsCache, 'daily');
         } else if (currentWeekStart) {
             fetchAndRenderDailyChart(currentProductId, currentWeekStart);
@@ -844,7 +947,7 @@
     });
 
     // Global function to open the modal from anywhere
-    window.showSalesChartModal = function(productId, productName, initialWeeks = 8) {
+    window.showSalesChartModal = function(productId, productName, initialWeeks = 8, options = {}) {
         if (!productId) return;
 
         currentProductId = productId;
@@ -859,12 +962,23 @@
         weeklyStatsCache = null;
         dailyDataCache = null;
         dailyStatsCache = null;
+        hoursCache = null;
+        weeklyInternalCache = { coffee: [], kitchen: [] };
+        currentUnit = 'units';
+        openedAtWeek = options.weekStart || null;
+        openNote = options.note || '';
 
         productNameEl.textContent = productName + ' - Sales History';
         updateWeeksDisplay();
-        updateViewMode();
         showModal();
-        fetchAndRenderChart(productId, currentWeeks);
+
+        if (options.weekStart) {
+            // Straight to the pressed week; "Weekly" loads the longer history when asked for.
+            showDailyView(options.weekStart);
+        } else {
+            updateViewMode();
+            fetchAndRenderChart(productId, currentWeeks);
+        }
     };
 })();
 </script>

@@ -80,7 +80,10 @@
                         data-week-units="{{ json_encode($weekUnits) }}"
                         data-avg-weekly="{{ $avgWeekly }}"
                         data-peak-weekly="{{ $peakWeekly }}"
-                        class="w-full h-full"
+                        data-product-id="{{ $product->ID ?? '' }}"
+                        data-product-name="{{ $safeProductName }}"
+                        title="Press a week to see its sales day by day"
+                        class="w-full h-full cursor-pointer"
                     ></canvas>
                 </div>
             </td>

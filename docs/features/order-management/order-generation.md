@@ -175,6 +175,31 @@ order still counts it, a new order does not. To count it in another order, tick 
 Code: `OrderService::resolveIncomingDeliveryIds()`, `markDeliveriesCounted()`,
 `getBulkPendingDeliveryQuantities()`; test `tests/Feature/OrderIncomingDeliveriesTest.php`.
 
+### 2026-12-04 Press a week on a graph: that week day by day
+
+On the order review (`/orders/{order}`, and the Christmas review) and on the F&V order review, pressing a week on a product's sales graph opens that week in the shared sales popup (`<x-sales-chart-modal>`):
+
+- seven day bars, Monday to Sunday, with the week's total, peak day and number of days sold;
+- under them a **day × hour grid**: one row per day, one cell per hour, darker where more was sold, with the quantity in the cell (red if more was refunded than sold in that hour). It shows 09:00 to 18:00 and widens to cover any sale outside that;
+- **Prev / Next** step a week at a time (Next stops at the current week), pressing a day bar lists that day's transactions, and **Weekly** shows the longer history with the 4 to 104 week buttons.
+
+Pressing the graph anywhere that is not a recent week (the stock points, the 🎄 Christmas weeks) opens the longer weekly history, as a press anywhere used to.
+
+**Nothing is loaded until the press.** The page carries only the Monday date of each week (`chart.$weekStarts` per chart on the order review, one `chartWeekStarts` list for the whole F&V page). The press calls `GET /products/{id}/daily-sales?week_start=`.
+
+**The days add up to the graph.** `SalesRepository::getProductWeekBreakdown()` reads the till's ticket lines with the same joins and the same Kitchen / Coffee exclusion as `SalesImportService`, so its day totals equal `sales_daily_summary`, which the order graphs are drawn from; refunds are taken off, and today's sales are included. It is one indexed query for one product and one week (about half a second for the busiest product on dev) and the rows are put into days and hours in PHP. The endpoint used to read `STOCKDIARY`, which counted Kitchen and Coffee transfers as sales. The popup's **weekly** view still reads `STOCKDIARY` and draws Coffee dept and Kitchen as their own lines, so for a product those departments use, a week there can be higher than its days.
+
+Two cases where the point and the week view differ on purpose:
+
+- **F&V first and last week.** Those graphs count only the chosen sales period, so a week cut by the period shows less than the full week; the popup says so under the grid.
+- **Old orders.** The order review graph is a snapshot taken when the order was generated; the week view is read live.
+
+The popup says kg for fruit & veg sold by weight (from `vegDetails`, since `ISSCALE` is not set on them) and units otherwise.
+
+Pages that load Chart.js themselves include the popup as `<x-sales-chart-modal :load-chart="false" />`: a second copy of the library replaces `window.Chart` after the page's charts are drawn. The order review's own inline copy of the popup (weekly history only) is gone.
+
+Not done: the Shop-mode order review, and the A2 and grid layouts. Tests: `tests/Feature/ProductWeekSalesTest.php`.
+
 ### 4. Learning System
 The system tracks manual adjustments to improve future suggestions:
 - Records user modifications to suggested quantities

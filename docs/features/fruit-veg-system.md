@@ -115,6 +115,7 @@ Supplier-agnostic order generation based on historical sales data for all F&V pr
 - **Product Information**: Name, code, image, and country of origin
 - **Sales Metrics**: Total sales, weekly average, and peak weekly sales
 - **Visual Charts**: Mini line charts showing weekly sales trends with average line indicator (dashed)
+- **Press a week** (2026-12-04): pressing a point opens that week day by day with a day × hour grid, loaded on the press. See [Order Generation](./order-management/order-generation.md#2026-12-04-press-a-week-on-a-graph-that-week-day-by-day)
 - **Editable Quantities**: +/- buttons and input field to adjust suggested quantities
 - **Client-Side Sorting**: Sort by sales volume or product name without page reload
 

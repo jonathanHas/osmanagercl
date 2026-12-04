@@ -1035,6 +1035,89 @@ class SalesRepository
     }
 
     /**
+     * One product's till sales for one Monday-to-Sunday week, by day and by hour of the day.
+     *
+     * Read live from the till's ticket lines with the same joins and the same Kitchen / Coffee
+     * exclusion as SalesImportService, so the day totals agree with sales_daily_summary (and
+     * with the weekly points on the order graphs) and today is included. Rows are bucketed in
+     * PHP so the query stays portable.
+     *
+     * @param  string  $weekStart  Any date in the week, Y-m-d
+     * @return array{days: array<int, array<string, mixed>>, hours: array{from: int, to: int, max: float, rows: array<int, array<string, mixed>>}}
+     */
+    public function getProductWeekBreakdown(string $productId, string $weekStart): array
+    {
+        $startDate = Carbon::parse($weekStart)->startOfWeek()->startOfDay();
+        $endDate = $startDate->copy()->endOfWeek()->endOfDay();
+
+        $days = [];
+        $hours = [];
+        $cursor = $startDate->copy();
+        for ($i = 0; $i < 7; $i++) {
+            $key = $cursor->format('Y-m-d');
+            $days[$key] = [
+                'date' => $key,
+                'label' => $cursor->format('D d'),
+                'dayName' => $cursor->format('l'),
+                'units' => 0.0,
+            ];
+            $hours[$key] = [];
+            $cursor->addDay();
+        }
+
+        $lines = DB::connection('pos')
+            ->table('TICKETLINES as tl')
+            ->join('TICKETS as tk', 'tl.TICKET', '=', 'tk.ID')
+            ->join('RECEIPTS as r', 'tk.ID', '=', 'r.ID')
+            ->leftJoin('CUSTOMERS as c', 'tk.CUSTOMER', '=', 'c.ID')
+            ->where('tl.PRODUCT', $productId)
+            ->whereBetween('r.DATENEW', [$startDate, $endDate])
+            ->where(function ($query) {
+                $query->whereNull('c.NAME')
+                    ->orWhereNotIn('c.NAME', ['Kitchen', 'Coffee']);
+            })
+            ->get(['r.DATENEW as sold_at', 'tl.UNITS as units']);
+
+        foreach ($lines as $line) {
+            $soldAt = Carbon::parse($line->sold_at);
+            $key = $soldAt->format('Y-m-d');
+            if (! isset($days[$key])) {
+                continue;
+            }
+            $units = (float) $line->units;
+            $days[$key]['units'] += $units;
+            $hours[$key][$soldAt->hour] = ($hours[$key][$soldAt->hour] ?? 0.0) + $units;
+        }
+
+        // Show at least 09:00-18:00, widened to cover any sale outside it.
+        $from = 9;
+        $to = 18;
+        $max = 0.0;
+        foreach ($hours as $byHour) {
+            foreach ($byHour as $hour => $units) {
+                $from = min($from, $hour);
+                $to = max($to, $hour);
+                $max = max($max, $units);
+            }
+        }
+
+        $rows = [];
+        foreach ($days as $key => $day) {
+            $days[$key]['units'] = round($day['units'], 2);
+            $cells = [];
+            for ($hour = $from; $hour <= $to; $hour++) {
+                $cells[] = round($hours[$key][$hour] ?? 0.0, 2);
+            }
+            $rows[] = ['date' => $key, 'label' => $day['label'], 'units' => $cells];
+        }
+
+        return [
+            'days' => array_values($days),
+            'hours' => ['from' => $from, 'to' => $to, 'max' => round($max, 2), 'rows' => $rows],
+        ];
+    }
+
+    /**
      * Get individual transaction details for a product on a specific date.
      *
      * @param  string  $productId  Product ID

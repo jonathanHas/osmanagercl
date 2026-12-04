@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **🔎 Press a week on an order graph** (2026-12-04)
+  - On the order review, the Christmas review and the F&V order review, pressing a week on a product's sales graph opens that week: a bar per day, and a day × hour grid showing when in the day it sold. Prev / Next step through weeks, a day bar lists its transactions, **Weekly** shows the longer history. Loaded only on the press, so the pages open as fast as before. The days add up to the graph's weekly figure (Kitchen and Coffee transfers left out, refunds taken off). The same week view now appears wherever the sales popup is used (products, Supplier Sales, destock review). See `docs/features/order-management/order-generation.md`.
+
 - **📈 Supplier Sales** (2026-12-02)
   - New page at Financial → **Supplier Sales** (`/management/supplier-sales`, managers and admins): pick a supplier (all Udea accounts by default) and a period of 13, 26 or 52 weeks to see every product it sold, with a weekly sales graph, units, revenue, weeks sold, steadiness, trend and current stock. The default view lists the **steady strong sellers**; Rising, Falling and Occasional views, category, search and stocked-only filters are there too. Click a graph for the larger chart. See `docs/features/supplier-sales-analysis.md`.
 - **📋 Compare Orders: pick lines from both orders** (2026-12-02)
