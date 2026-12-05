@@ -25,6 +25,14 @@
         default => 0,
     };
 
+    // Drives the row's tint, so the stage reads before any text does.
+    $stage = match (true) {
+        $isFinished => 'is-done',
+        $status === Line::STATUS_PUT_ASIDE => 'is-aside',
+        $status === Line::STATUS_ORDERED => 'is-ordered',
+        default => 'is-pending',
+    };
+
     $overdue = $request->isOverdue();
     $dueToday = $request->isDueToday();
     $arrived = $item->hasArrived();
@@ -53,10 +61,13 @@
         default => null,
     };
 
-    $searchText = trim($request->customer_name.' '.$item->label());
+    // What the search box matches: who, what, and how to reach them.
+    $searchText = trim(implode(' ', array_filter([
+        $request->customer_name, $item->label(), $request->customer_phone, $request->customer_email,
+    ])));
 @endphp
 
-<article class="shop-req {{ $isFinished ? 'is-done' : '' }}"
+<article class="shop-req {{ $stage }}"
          data-text="{{ $searchText }}"
          x-show="matches($el.dataset.text)"
          x-data="{ more: false }">
@@ -102,9 +113,7 @@
         @endif
         <div class="shop-req__meta">
             <span>{{ $request->customer_name }} &middot; {{ $item->quantityLabel() }}</span>
-            @if ($request->customer_phone)
-                <span class="shop-inline"><x-shop.icon name="phone" size="sm" />{{ $request->customer_phone }}</span>
-            @endif
+            @include('shop.partials.request-contact', ['request' => $request])
             <span class="shop-pill shop-pill--muted">{{ $item->isLinkedToProduct() ? 'Pre-order' : 'Sourcing' }}</span>
             @unless ($held)
                 <span class="shop-pill shop-pill--muted">{{ $item->handlingLabel() }}</span>
@@ -124,7 +133,7 @@
         {{-- When it was taken, and by whom: the date block is the due date, and
              the two together say how long the customer has been waiting. --}}
         <span class="shop-meta shop-req__taken">
-            Taken {{ $request->created_at->format('D j M') }}@if ($request->creator) by {{ $request->creator->name }}@endif
+            Requested {{ $request->created_at->format('D j M') }}@if ($request->creator) &middot; logged by {{ $request->creator->name }}@endif
         </span>
     </div>
 

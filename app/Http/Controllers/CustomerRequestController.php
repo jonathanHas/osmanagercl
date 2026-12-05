@@ -42,8 +42,31 @@ class CustomerRequestController extends Controller
         // view: everything still outstanding, put-aside lines included.
         $view = $request->boolean('closed') ? 'done' : (string) $request->query('show', 'open');
 
-        if (! in_array($view, ['open', 'aside', 'done'], true)) {
+        if (! in_array($view, CustomerRequestService::STAFF_VIEWS, true)) {
             $view = 'open';
+        }
+
+        // The sort is remembered for the session, so it survives the tab links,
+        // a status change and coming back to the board later.
+        $sort = (string) $request->query('sort', $canManage ? session('customer-requests.sort', 'due') : 'due');
+
+        if (! in_array($sort, CustomerRequestService::SORTS, true)) {
+            $sort = 'due';
+        }
+
+        if ($canManage && $request->has('sort')) {
+            session(['customer-requests.sort' => $sort]);
+        }
+
+        // The board's search fetches the other tabs' rows once, as a fragment,
+        // so a line that has moved on is still found. Staff only: it carries
+        // phone numbers and the action forms.
+        if ($request->boolean('others')) {
+            abort_unless($canManage, 403);
+
+            return view('shop.partials.requests-others', [
+                'others' => $this->service->otherViewRows($view, $sort),
+            ]);
         }
 
         if (! $canManage) {
@@ -55,13 +78,16 @@ class CustomerRequestController extends Controller
         $openNew = $canManage && ($request->boolean('new') || session()->hasOldInput('customer_name'));
 
         return view('shop.requests', [
-            'rows' => $this->service->boardRows($view),
+            'rows' => $this->service->boardRows($view, $canManage ? $sort : 'due'),
             'view' => $view,
+            'sort' => $sort,
             'canManage' => $canManage,
             'openNew' => $openNew,
             'seedItems' => $canManage ? $this->seedItems(null) : [],
             // The typeahead endpoint is behind auth; guests never render the form.
             'searchUrl' => $canManage ? route('api.products.search') : null,
+            // Christmas orders are kept off the board; one link leads to them.
+            'christmasCount' => $canManage ? CustomerRequest::christmas()->open()->count() : 0,
         ]);
     }
 
@@ -131,8 +157,13 @@ class CustomerRequestController extends Controller
             ->exists();
     }
 
-    public function show(CustomerRequest $customerRequest, ReceivingService $receiving): View
+    public function show(CustomerRequest $customerRequest, ReceivingService $receiving): View|RedirectResponse
     {
+        // A Christmas order has its own packing sheet.
+        if ($customerRequest->isChristmas()) {
+            return redirect()->route('customer-requests.christmas.show', $customerRequest);
+        }
+
         $customerRequest->load(['items.statusLogs.user', 'items.statusChanger', 'creator', 'updater', 'closer']);
 
         return view('shop.request-show', [
@@ -174,8 +205,12 @@ class CustomerRequestController extends Controller
         return $links;
     }
 
-    public function edit(CustomerRequest $customerRequest): View
+    public function edit(CustomerRequest $customerRequest): View|RedirectResponse
     {
+        if ($customerRequest->isChristmas()) {
+            return redirect()->route('customer-requests.christmas.edit', $customerRequest);
+        }
+
         $customerRequest->load('items');
 
         return view('shop.request-edit', [

@@ -1,0 +1,234 @@
+@php
+    use App\Models\CustomerRequest;
+    use App\Models\CustomerRequestItem as Line;
+    use App\Services\ChristmasOrderService;
+
+    // Old input wins wholesale on a validation bounce so nothing typed is lost.
+    $hasOld = session()->hasOldInput();
+    $value = fn (string $field, $default = '') => $hasOld ? old($field, '') : ($order?->{$field} ?? $default);
+    $wantedOn = $hasOld ? old('wanted_on', '') : optional($order?->wanted_on)->toDateString();
+    $slot = (string) $value('collection_slot');
+    $slotChoice = in_array($slot, ['', ...CustomerRequest::COLLECTION_SLOTS], true) ? $slot : 'time';
+    $payment = (string) ($value('payment_status') ?: CustomerRequest::PAYMENT_UNPAID);
+
+    $sections = array_intersect_key(Line::SECTION_LABELS, array_flip(ChristmasOrderService::FORM_SECTIONS));
+    $back = $order ? route('customer-requests.christmas.show', $order) : route('customer-requests.christmas.index');
+@endphp
+
+<x-shop-layout :title="$order ? 'Edit Christmas order' : 'New Christmas order'" :back="$back">
+    <main class="shop-page">
+        @if ($errors->any())
+            <section class="shop-card shop-card--flat">
+                <div class="shop-inline">
+                    <x-shop.icon name="alert" />
+                    <h2 class="shop-subtitle">Please fix these before saving</h2>
+                </div>
+                @foreach ($errors->all() as $error)
+                    <p class="shop-meta">{{ $error }}</p>
+                @endforeach
+            </section>
+        @endif
+
+        <form method="POST" class="shop-stack"
+              action="{{ $order ? route('customer-requests.christmas.update', $order) : route('customer-requests.christmas.store') }}"
+              x-data="shopChristmasOrder(@js($catalogue), @js($seedLines), @js(ChristmasOrderService::CATEGORY_SECTIONS), @js(Line::SECTION_LABELS))"
+              data-search-url="{{ route('api.products.search') }}"
+              @submit="submitGuard($event)">
+            @csrf
+            @if ($order)
+                @method('PUT')
+            @endif
+
+            <section class="shop-card">
+                <h2 class="shop-subtitle">Customer</h2>
+
+                <div class="shop-xmas-fields">
+                    <div class="shop-stack">
+                        <div class="shop-field">
+                            <label class="shop-field__label" for="customer_name">Name</label>
+                            <input class="shop-input" id="customer_name" name="customer_name" type="text"
+                                   value="{{ $value('customer_name') }}" maxlength="120" required autocomplete="off"
+                                   @keydown.enter.prevent>
+                        </div>
+
+                        @include('shop.partials.request-contact-fields', [
+                            'phone' => $value('customer_phone'),
+                            'email' => $value('customer_email'),
+                            'method' => $value('contact_method'),
+                        ])
+                    </div>
+
+                    <div class="shop-stack">
+                        <div class="shop-field">
+                            <label class="shop-field__label" for="wanted_on">Collection day</label>
+                            <input class="shop-input" id="wanted_on" name="wanted_on" type="date" value="{{ $wantedOn }}" required>
+                        </div>
+
+                        <div class="shop-field" x-data="{ slot: @js($slotChoice), time: @js($slotChoice === 'time' ? $slot : '') }">
+                            <span class="shop-field__label" id="slot-label">Collection time</span>
+                            <input type="hidden" name="collection_slot" :value="slot === 'time' ? time : slot">
+                            <div class="shop-seg shop-seg--block" role="radiogroup" aria-labelledby="slot-label">
+                                <label class="shop-seg__opt"><input type="radio" value="" x-model="slot">Any time</label>
+                                @foreach (CustomerRequest::COLLECTION_SLOTS as $option)
+                                    <label class="shop-seg__opt"><input type="radio" value="{{ $option }}" x-model="slot">{{ $option }}</label>
+                                @endforeach
+                                <label class="shop-seg__opt"><input type="radio" value="time" x-model="slot">A time</label>
+                            </div>
+                            <input class="shop-input" type="text" x-show="slot === 'time'" x-cloak x-model="time" maxlength="40"
+                                   placeholder="e.g. after 2pm" aria-label="Collection time" autocomplete="off" @keydown.enter.prevent>
+                        </div>
+
+                        <div class="shop-field">
+                            <span class="shop-field__label" id="payment-label">Payment</span>
+                            <div class="shop-seg shop-seg--block" role="radiogroup" aria-labelledby="payment-label">
+                                @foreach (CustomerRequest::PAYMENT_LABELS as $key => $label)
+                                    <label class="shop-seg__opt">
+                                        <input type="radio" name="payment_status" value="{{ $key }}" @checked($payment === $key)>
+                                        {{ $label }}
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="shop-field">
+                    <label class="shop-field__label" for="notes">Notes</label>
+                    <textarea class="shop-input" id="notes" name="notes" rows="2" maxlength="2000">{{ $value('notes') }}</textarea>
+                </div>
+            </section>
+
+            <div class="shop-xmas">
+                <section class="shop-card">
+                    <div class="shop-between">
+                        <h2 class="shop-subtitle">Items</h2>
+                        <div class="shop-seg" role="group" aria-label="Section">
+                            @foreach ($sections as $key => $label)
+                                <button class="shop-seg__opt" type="button"
+                                        :aria-pressed="(! filtering && tab === '{{ $key }}').toString()"
+                                        @click="tab = '{{ $key }}'; query = ''; onType()">
+                                    {{ $label }}
+                                    <span class="shop-pill shop-pill--ok" x-show="count('{{ $key }}')" x-cloak x-text="count('{{ $key }}')"></span>
+                                </button>
+                            @endforeach
+                            <button class="shop-seg__opt" type="button" x-show="hasOther" x-cloak
+                                    :aria-pressed="(! filtering && tab === 'other').toString()"
+                                    @click="tab = 'other'; query = ''; onType()">
+                                Other
+                                <span class="shop-pill shop-pill--ok" x-show="count('other')" x-text="count('other')"></span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="shop-search">
+                        <x-shop.icon name="search" />
+                        <input class="shop-input" type="search" x-model="query"
+                               @input.debounce.250ms="onType()" @keydown.enter.prevent="onEnter()"
+                               placeholder="Find an item, or scan a barcode" autocomplete="off" enterkeyhint="search"
+                               aria-label="Find an item in veg, fruit and cheese">
+                    </div>
+
+                    <div class="shop-list" x-show="visible.length" x-cloak>
+                        <template x-for="row in visible" :key="row.key">
+                            <div class="shop-row shop-xmas-row" :class="isOn(row) && 'is-on'">
+                                <x-shop.product-thumb expr="row" />
+                                <div class="shop-row__main">
+                                    <span class="shop-row__title" x-text="row.name"></span>
+                                    <span class="shop-row__meta" x-show="rowMeta(row)" x-text="rowMeta(row)"></span>
+                                </div>
+                                <input class="shop-input" type="text" inputmode="decimal" x-model="row.qty"
+                                       :data-qty="row.key" :aria-label="`Quantity of ${row.name}`"
+                                       placeholder="0" autocomplete="off" @keydown.enter.prevent="nextQty($event)">
+                                <select class="shop-input shop-select" x-model="row.unit" :aria-label="`Unit for ${row.name}`">
+                                    @foreach (Line::CHRISTMAS_UNIT_LABELS as $unit => $label)
+                                        <option value="{{ $unit }}">{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </template>
+                    </div>
+
+                    <div class="shop-stack shop-stack--tight" x-show="filtering" x-cloak>
+                        <p class="shop-meta" x-show="! visible.length && ! results.length && ! noMatches && ! searchError">Not in the list. Looking in the rest of the shop&hellip;</p>
+
+                        {{-- A failed search must not read as "no products". --}}
+                        <p class="shop-notice" x-show="searchError"><x-shop.icon name="alert" size="sm" /><span x-text="searchMessage"></span></p>
+                        <p class="shop-meta" x-show="noMatches">Nothing in the shop matches.</p>
+
+                        <div class="shop-stack shop-stack--tight" x-show="results.length">
+                            <h3 class="shop-field__label">Elsewhere in the shop</h3>
+                            <div class="shop-list">
+                                <template x-for="p in results" :key="p.id">
+                                    <button class="shop-row" type="button" @click="pickResult(p)">
+                                        <x-shop.product-thumb />
+                                        <div class="shop-row__main">
+                                            <span class="shop-row__title" x-text="p.name"></span>
+                                            <span class="shop-row__meta shop-code" x-text="p.code"></span>
+                                        </div>
+                                        <x-shop.icon name="plus" />
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+
+                        <div class="shop-inline">
+                            <button class="shop-btn shop-btn--ghost" type="button" x-show="visible.length && ! results.length" @click="search()">
+                                <x-shop.icon name="search" />
+                                Search the whole shop
+                            </button>
+                            <button class="shop-btn shop-btn--secondary" type="button" @click="addTyped()">
+                                <x-shop.icon name="plus" />
+                                <span>Add &ldquo;<span x-text="query.trim()"></span>&rdquo; as typed</span>
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="shop-card shop-xmas__order">
+                    <h2 class="shop-group-title">On this order <small x-text="lines.length"></small></h2>
+                    <p class="shop-meta" x-show="! lines.length">Type a quantity beside an item to add it.</p>
+                    <span class="shop-pill shop-pill--bad" x-show="tooFew && ! lines.length" x-cloak>Add at least one item before saving.</span>
+
+                    <div class="shop-list" x-show="lines.length" x-cloak>
+                        <template x-for="(row, idx) in lines" :key="row.key">
+                            <div class="shop-row shop-xmas-line">
+                                <input type="hidden" :name="`items[${idx}][id]`" :value="row.id ?? ''">
+                                <input type="hidden" :name="`items[${idx}][product_code]`" :value="row.code">
+                                <input type="hidden" :name="`items[${idx}][product_name]`" :value="row.code ? row.name : ''">
+                                <input type="hidden" :name="`items[${idx}][description]`" :value="row.description || row.name">
+                                <input type="hidden" :name="`items[${idx}][quantity]`" :value="quantityValue(row)">
+                                <input type="hidden" :name="`items[${idx}][unit]`" :value="row.unit">
+                                <input type="hidden" :name="`items[${idx}][section]`" :value="row.section">
+
+                                <x-shop.product-thumb expr="row" />
+                                <div class="shop-row__main">
+                                    <span class="shop-row__title" x-text="row.name"></span>
+                                    <span class="shop-row__meta" x-text="lineMeta(row)"></span>
+                                    <input class="shop-input" type="text" :name="`items[${idx}][notes]`" x-model="row.note"
+                                           maxlength="500" placeholder="Note, e.g. small ones" autocomplete="off"
+                                           :aria-label="`Note for ${row.name}`" @keydown.enter.prevent>
+                                </div>
+                                <button class="shop-iconbtn shop-iconbtn--ghost" type="button"
+                                        :aria-label="`Another line of ${row.name}`" title="Another line of this item" @click="again(row)">
+                                    <x-shop.icon name="plus" />
+                                </button>
+                                <button class="shop-iconbtn shop-iconbtn--ghost" type="button"
+                                        :aria-label="`Remove ${row.name}`" @click="clear(row)">
+                                    <x-shop.icon name="x" />
+                                </button>
+                            </div>
+                        </template>
+                    </div>
+                </section>
+            </div>
+
+            <div class="shop-actions">
+                <a class="shop-btn shop-btn--secondary shop-btn--lg" href="{{ $back }}">Cancel</a>
+                <button class="shop-btn shop-btn--primary shop-btn--lg" type="submit">
+                    <x-shop.icon name="check" />
+                    Save order
+                </button>
+            </div>
+        </form>
+    </main>
+</x-shop-layout>

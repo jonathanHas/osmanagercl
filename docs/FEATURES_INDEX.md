@@ -622,6 +622,14 @@ Pre-orders and "please source this" asks, moved out of the spreadsheet into a bo
 
 📖 [Customer Requests Documentation](./features/customer-requests.md)
 
+### Christmas Orders (NEW! 2026-12-05)
+- **Order form**: `/customer-requests/christmas/create` lists favourites and the till's veg, fruit and cheese with a quantity and unit beside each; shop-wide search and "add as typed" for anything else
+- **Totals**: every open order added up per item and unit, per collection day, with typed lines to match to a till item
+- **Orders and packing sheet**: by collection day and slot, payment state, Packed / Collected, printable
+- **Separate from the board**: a request of type `christmas`, left out of the everyday tabs, dashboard counts and Receiving flags
+
+📖 [Christmas Orders Documentation](./features/christmas-orders.md)
+
 ### Customer Statements (NEW! 2026-09-05, Updated 2026-09-07)
 Statements of account for customers — on screen, on paper, as a PDF, by email, plus an aged-debtors report.
 - **Print**: A4 light-themed print view with repeating table headers and page-break control (the screen ledger is dark-themed and printed as a black page before this)

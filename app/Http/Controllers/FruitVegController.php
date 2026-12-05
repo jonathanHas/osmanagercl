@@ -1859,34 +1859,21 @@ class FruitVegController extends Controller
         }
 
         // Get sales data grouped by product
-        $salesData = DB::table('sales_daily_summary')
-            ->whereIn('category_id', ['SUB1', 'SUB2', 'SUB3'])
-            ->whereBetween('sale_date', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')])
-            ->selectRaw('
-                product_id,
-                product_code,
-                product_name,
-                category_id,
-                SUM(total_units) as total_units,
-                SUM(total_revenue) as total_revenue
-            ')
-            ->groupBy('product_id', 'product_code', 'product_name', 'category_id')
-            ->orderBy('product_name')
-            ->get();
+        $salesData = $this->optimizedSalesRepository->getFruitVegOrderTotals($startDate, $endDate);
 
         // Get weekly breakdown for charts
         $weeklySales = DB::table('sales_daily_summary')
             ->whereIn('category_id', ['SUB1', 'SUB2', 'SUB3'])
             ->whereBetween('sale_date', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')])
             ->selectRaw('
-                product_code,
+                product_id,
                 YEARWEEK(sale_date, 1) as year_week,
                 SUM(total_units) as week_units
             ')
-            ->groupBy('product_code', 'year_week')
+            ->groupBy('product_id', 'year_week')
             ->orderBy('year_week')
             ->get()
-            ->groupBy('product_code');
+            ->groupBy('product_id');
 
         // Build week labels for the period
         $weekLabels = [];
@@ -1910,7 +1897,7 @@ class FruitVegController extends Controller
         foreach ($salesData as $sale) {
             // Get product details
             $product = Product::with('vegDetails.country')
-                ->where('CODE', $sale->product_code)
+                ->where('ID', $sale->product_id)
                 ->first();
 
             if (! $product) {
@@ -1925,7 +1912,7 @@ class FruitVegController extends Controller
             $suggestedQty = ceil($avgWeekly * $coverageWeeks);
 
             // Build weekly chart data
-            $productWeekly = $weeklySales->get($sale->product_code, collect());
+            $productWeekly = $weeklySales->get($sale->product_id, collect());
             $weekUnits = [];
             $weekLabelsForProduct = [];
 
@@ -1953,7 +1940,7 @@ class FruitVegController extends Controller
             ];
 
             // Group by category
-            match ($sale->category_id) {
+            match ($product->CATEGORY) {
                 'SUB1' => $fruitProducts->push($item),
                 'SUB2' => $vegetableProducts->push($item),
                 'SUB3' => $barcodedProducts->push($item),
@@ -2029,33 +2016,20 @@ class FruitVegController extends Controller
             $this->sendFvStreamEvent('progress', 'querying_sales', 'Querying sales history...', 25);
 
             try {
-                $salesData = DB::table('sales_daily_summary')
-                    ->whereIn('category_id', ['SUB1', 'SUB2', 'SUB3'])
-                    ->whereBetween('sale_date', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')])
-                    ->selectRaw('
-                        product_id,
-                        product_code,
-                        product_name,
-                        category_id,
-                        SUM(total_units) as total_units,
-                        SUM(total_revenue) as total_revenue
-                    ')
-                    ->groupBy('product_id', 'product_code', 'product_name', 'category_id')
-                    ->orderBy('product_name')
-                    ->get();
+                $salesData = $this->optimizedSalesRepository->getFruitVegOrderTotals($startDate, $endDate);
 
                 $weeklySales = DB::table('sales_daily_summary')
                     ->whereIn('category_id', ['SUB1', 'SUB2', 'SUB3'])
                     ->whereBetween('sale_date', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')])
                     ->selectRaw('
-                        product_code,
+                        product_id,
                         YEARWEEK(sale_date, 1) as year_week,
                         SUM(total_units) as week_units
                     ')
-                    ->groupBy('product_code', 'year_week')
+                    ->groupBy('product_id', 'year_week')
                     ->orderBy('year_week')
                     ->get()
-                    ->groupBy('product_code');
+                    ->groupBy('product_id');
 
                 $weekLabels = [];
                 $currentWeek = $startDate->copy()->startOfWeek();
@@ -2078,7 +2052,7 @@ class FruitVegController extends Controller
 
                 foreach ($salesData as $sale) {
                     $product = Product::with('vegDetails.country')
-                        ->where('CODE', $sale->product_code)
+                        ->where('ID', $sale->product_id)
                         ->first();
 
                     if (! $product) {
@@ -2091,7 +2065,7 @@ class FruitVegController extends Controller
                     $coverageWeeks = $coverageDays / 7;
                     $suggestedQty = ceil($avgWeekly * $coverageWeeks);
 
-                    $productWeekly = $weeklySales->get($sale->product_code, collect());
+                    $productWeekly = $weeklySales->get($sale->product_id, collect());
                     $weekUnits = [];
                     $weekLabelsForProduct = [];
 
@@ -2117,7 +2091,7 @@ class FruitVegController extends Controller
                         'dynamis' => $dynamisHistory[(string) $product->ID] ?? null,
                     ];
 
-                    match ($sale->category_id) {
+                    match ($product->CATEGORY) {
                         'SUB1' => $fruitProducts->push($item),
                         'SUB2' => $vegetableProducts->push($item),
                         'SUB3' => $barcodedProducts->push($item),

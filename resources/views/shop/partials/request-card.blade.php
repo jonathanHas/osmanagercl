@@ -23,7 +23,7 @@
         <div class="shop-stack shop-stack--tight">
             <span class="shop-request__item">{{ $item->label() }}</span>
             <span class="shop-request__who">{{ $request->customer_name }} &middot; {{ $item->quantityLabel() }}</span>
-            <span class="shop-meta">Taken {{ $request->created_at->format('D j M') }}</span>
+            <span class="shop-meta">Requested {{ $request->created_at->format('D j M') }}</span>
         </div>
     </div>
 

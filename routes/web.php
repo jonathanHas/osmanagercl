@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\BarrelCodeController;
 use App\Http\Controllers\CategoriesController;
+use App\Http\Controllers\ChristmasOrderController;
 use App\Http\Controllers\CoffeeController;
 use App\Http\Controllers\CoffeeMetadataController;
 use App\Http\Controllers\CustomerController;
@@ -1311,6 +1312,29 @@ Route::middleware('auth')->group(function () {
     // Customer Requests — staff-only writes (the board itself is public, see top of file)
     Route::prefix('customer-requests')->name('customer-requests.')
         ->middleware('permission:customer-requests.manage')->group(function () {
+            // Christmas orders: requests of type `christmas`, with their own screens.
+            Route::prefix('christmas')->name('christmas.')->group(function () {
+                Route::get('/', [ChristmasOrderController::class, 'index'])->name('index');
+                Route::get('/create', [ChristmasOrderController::class, 'create'])->name('create');
+                Route::post('/', [ChristmasOrderController::class, 'store'])->name('store');
+                Route::get('/totals', [ChristmasOrderController::class, 'totals'])->name('totals');
+                Route::patch('/lines/{item}/match', [ChristmasOrderController::class, 'match'])
+                    ->whereNumber('item')->name('match');
+                Route::middleware('role:manager,admin')->group(function () {
+                    Route::get('/favourites', [ChristmasOrderController::class, 'favourites'])->name('favourites');
+                    Route::put('/favourites', [ChristmasOrderController::class, 'saveFavourites'])->name('favourites.save');
+                });
+                Route::get('/{order}', [ChristmasOrderController::class, 'show'])
+                    ->whereNumber('order')->name('show');
+                Route::get('/{order}/edit', [ChristmasOrderController::class, 'edit'])
+                    ->whereNumber('order')->name('edit');
+                Route::put('/{order}', [ChristmasOrderController::class, 'update'])
+                    ->whereNumber('order')->name('update');
+                Route::patch('/{order}/stage', [ChristmasOrderController::class, 'stage'])
+                    ->whereNumber('order')->name('stage');
+                Route::post('/{order}/cancel', [ChristmasOrderController::class, 'cancel'])
+                    ->whereNumber('order')->name('cancel');
+            });
             Route::get('/create', [CustomerRequestController::class, 'create'])->name('create');
             Route::post('/', [CustomerRequestController::class, 'store'])->name('store');
             Route::patch('/items/{item}/status', [CustomerRequestController::class, 'updateItemStatus'])

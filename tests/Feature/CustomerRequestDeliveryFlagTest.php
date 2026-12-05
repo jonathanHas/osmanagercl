@@ -195,7 +195,7 @@ class CustomerRequestDeliveryFlagTest extends TestCase
             ->create(['quantity' => 2]);
 
         $this->matchPage()->assertOk()->assertSee('2 cases of 6');
-        $this->get(route('customer-requests.index'))->assertOk()->assertSee('Jane Doe &middot; 2 cases of 6', false);
+        $this->get(route('customer-requests.index', ['show' => 'ordered']))->assertOk()->assertSee('Jane Doe &middot; 2 cases of 6', false);
         $this->get(route('customer-requests.show', $request))->assertOk()->assertSee('2 cases of 6');
 
         $this->postJson(route('delivery-legacy.scan-increment'), [
@@ -234,7 +234,7 @@ class CustomerRequestDeliveryFlagTest extends TestCase
         $this->matchPage()->assertOk()
             ->assertSee('Requested by Shelf Sam')
             ->assertDontSee('Put aside for Shelf Sam')
-            ->assertSee('taken '.now()->subDays(3)->format('D j M'));
+            ->assertSee('requested '.now()->subDays(3)->format('D j M'));
 
         $this->postJson(route('delivery-legacy.scan-increment'), [
             'delID' => self::DELIVERY_ID,

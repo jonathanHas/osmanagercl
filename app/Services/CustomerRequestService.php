@@ -38,13 +38,15 @@ class CustomerRequestService
      * the current product name snapshotted so the request stays readable if
      * the product is later renamed or removed.
      *
-     * @param  array<string, mixed>  $data  customer_name, customer_phone, wanted_on, notes
+     * @param  array<string, mixed>  $data  customer_name, customer_phone, customer_email, contact_method, wanted_on, notes
      * @param  array<int, array<string, mixed>>  $items  product_code?, product_name?, description, quantity, notes?, hold_for_collection?
      */
     public function create(array $data, array $items, User $user): CustomerRequest
     {
         return DB::transaction(function () use ($data, $items, $user) {
             $request = CustomerRequest::create(array_merge($this->headerFields($data), [
+                // Set once, when the request is taken; an edit never changes it.
+                'type' => in_array($data['type'] ?? null, CustomerRequest::TYPES, true) ? $data['type'] : CustomerRequest::TYPE_GENERAL,
                 'created_by' => $user->id,
                 'updated_by' => $user->id,
             ]));
@@ -185,6 +187,7 @@ class CustomerRequestService
     public function board(bool $includeClosed = false): array
     {
         $open = CustomerRequest::open()
+            ->general()
             ->with(['items.statusChanger', 'creator'])
             ->orderByRaw('wanted_on IS NULL')
             ->orderBy('wanted_on')
@@ -196,6 +199,7 @@ class CustomerRequestService
         $closed = collect();
         if ($includeClosed) {
             $closed = CustomerRequest::closed()
+                ->general()
                 ->where('closed_at', '>=', now()->subDays(self::RECENT_DAYS))
                 ->with(['items.statusChanger', 'creator', 'closer'])
                 ->orderByDesc('closed_at')
@@ -210,25 +214,73 @@ class CustomerRequestService
     }
 
     /**
+     * How staff can order the board: by due date (the default, with what has
+     * arrived first), or by when the request was taken, oldest or newest first.
+     */
+    public const SORTS = ['due', 'taken', 'newest'];
+
+    /** The staff board's tabs, in the order they are shown. */
+    public const STAFF_VIEWS = ['all', 'open', 'ordered', 'aside', 'done'];
+
+    /**
      * The staff board's rows, one per line, for one of its views.
      *
-     * - `open`   lines still to act on (pending or ordered) on open requests
-     * - `aside`  lines put aside, waiting to be collected
-     * - `board`  both of the above together: what the public guest board shows
-     * - `done`   lines finished in the last 30 days, newest first
+     * - `all`      everything still outstanding: open, ordered and put aside
+     * - `open`     lines nothing has been done about yet (pending)
+     * - `ordered`  lines ordered from the supplier, waiting to come in
+     * - `aside`    lines put aside, waiting to be collected
+     * - `board`    the same lines as `all`: what the public guest board shows
+     * - `done`     lines finished in the last 30 days, newest first
      *
      * `due` holds rows whose request is due today or overdue, `open` the rest;
      * the `done` view puts everything in `done`. `counts` drives the segmented
      * filter and is computed whichever view is asked for.
      *
-     * @return array{due: list<array{item: CustomerRequestItem, request: CustomerRequest}>, open: list<...>, done: list<...>, counts: array{open: int, aside: int}}
+     * With a `taken` or `newest` sort the due / coming-up split would break the
+     * order up, so every row comes back in `open` (or `done`) as one list.
+     *
+     * @return array{due: list<array{item: CustomerRequestItem, request: CustomerRequest}>, open: list<...>, done: list<...>, counts: array{all: int, open: int, ordered: int, aside: int}}
      */
-    public function boardRows(string $view = 'open'): array
+    public function boardRows(string $view = 'open', string $sort = 'due'): array
     {
+        return $this->viewRows($view, $sort) + ['counts' => $this->boardCounts()];
+    }
+
+    /**
+     * Every row of the staff views other than `$view`, keyed by view, for the
+     * board's search: it filters the tab on screen as you type and fetches these
+     * once so a line that has moved to another tab is still found.
+     *
+     * @return array<string, list<array{item: CustomerRequestItem, request: CustomerRequest, image_url: string|null}>>
+     */
+    public function otherViewRows(string $view, string $sort = 'due'): array
+    {
+        $others = [];
+
+        // `all` already holds the three working tabs, so only Done is missing
+        // from it; and it is never an "other" tab, or rows would show twice.
+        $missing = $view === 'all' ? ['done'] : array_diff(self::STAFF_VIEWS, ['all', $view]);
+
+        foreach ($missing as $other) {
+            $rows = $this->viewRows($other, $sort);
+            $others[$other] = [...$rows['due'], ...$rows['open'], ...$rows['done']];
+        }
+
+        return $others;
+    }
+
+    /**
+     * @return array{due: list<array<string, mixed>>, open: list<array<string, mixed>>, done: list<array<string, mixed>>}
+     */
+    private function viewRows(string $view, string $sort = 'due'): array
+    {
+        $byTaken = in_array($sort, ['taken', 'newest'], true);
+
         $statuses = match ($view) {
+            'ordered' => [CustomerRequestItem::STATUS_ORDERED],
             'aside' => [CustomerRequestItem::STATUS_PUT_ASIDE],
-            'board' => [CustomerRequestItem::STATUS_PENDING, CustomerRequestItem::STATUS_ORDERED, CustomerRequestItem::STATUS_PUT_ASIDE],
-            default => [CustomerRequestItem::STATUS_PENDING, CustomerRequestItem::STATUS_ORDERED],
+            'all', 'board' => CustomerRequestItem::OPEN_STATUSES,
+            default => [CustomerRequestItem::STATUS_PENDING],
         };
 
         $due = [];
@@ -239,16 +291,19 @@ class CustomerRequestService
             $done = $this->rowsFrom(
                 CustomerRequestItem::query()
                     ->whereIn('status', CustomerRequestItem::DONE_STATUSES)
+                    ->onGeneralRequests()
                     ->where('status_changed_at', '>=', now()->subDays(self::RECENT_DAYS))
                     ->with(['request.creator', 'statusChanger'])
                     ->orderByDesc('status_changed_at')
                     ->get()
+                    // Most recently finished first, unless asked for by date taken.
+                    ->when($byTaken, fn ($items) => self::sortByTaken($items, $sort))
             );
         } else {
             $rows = $this->rowsFrom(
                 CustomerRequestItem::query()
                     ->whereIn('status', $statuses)
-                    ->whereHas('request', fn ($q) => $q->open())
+                    ->whereHas('request', fn ($q) => $q->open()->general())
                     ->with(['request.creator', 'statusChanger'])
                     ->get()
                     // One composite key per line. (An array of closures given to
@@ -256,10 +311,11 @@ class CustomerRequestService
                     // per-item keys that stood here never sorted anything.)
                     ->sortBy(fn (CustomerRequestItem $item) => self::boardSortKey($item))
                     ->values()
+                    ->when($byTaken, fn ($items) => self::sortByTaken($items, $sort))
             );
 
             foreach ($rows as $row) {
-                if ($row['request']->isDue()) {
+                if (! $byTaken && $row['request']->isDue()) {
                     $due[] = $row;
                 } else {
                     $open[] = $row;
@@ -267,12 +323,26 @@ class CustomerRequestService
             }
         }
 
-        return [
-            'due' => $due,
-            'open' => $open,
-            'done' => $done,
-            'counts' => $this->boardCounts(),
-        ];
+        return ['due' => $due, 'open' => $open, 'done' => $done];
+    }
+
+    /**
+     * By when the request was taken: oldest first (who has waited longest) or
+     * newest first. Lines of one request stay together, in their own order.
+     */
+    private static function sortByTaken(Collection $items, string $sort): Collection
+    {
+        $key = fn (CustomerRequestItem $item) => sprintf(
+            '%s|%010d',
+            $item->request?->created_at?->toDateTimeString() ?? '',
+            $item->customer_request_id
+        );
+
+        $sorted = $sort === 'newest'
+            ? $items->sortBy([[fn ($a, $b) => strcmp($key($b), $key($a))], [fn ($a, $b) => $a->position <=> $b->position]])
+            : $items->sortBy([[fn ($a, $b) => strcmp($key($a), $key($b))], [fn ($a, $b) => $a->position <=> $b->position]]);
+
+        return $sorted->values();
     }
 
     /**
@@ -345,16 +415,22 @@ class CustomerRequestService
     /**
      * Labels for the segmented filter. Done carries no count by design.
      *
-     * @return array{open: int, aside: int}
+     * @return array{all: int, open: int, ordered: int, aside: int}
      */
     private function boardCounts(): array
     {
         $onOpenRequests = fn () => CustomerRequestItem::query()
-            ->whereHas('request', fn ($q) => $q->open());
+            ->whereHas('request', fn ($q) => $q->open()->general());
 
         return [
+            'all' => $onOpenRequests()
+                ->whereIn('status', CustomerRequestItem::OPEN_STATUSES)
+                ->count(),
             'open' => $onOpenRequests()
-                ->whereIn('status', [CustomerRequestItem::STATUS_PENDING, CustomerRequestItem::STATUS_ORDERED])
+                ->where('status', CustomerRequestItem::STATUS_PENDING)
+                ->count(),
+            'ordered' => $onOpenRequests()
+                ->where('status', CustomerRequestItem::STATUS_ORDERED)
                 ->count(),
             'aside' => $onOpenRequests()
                 ->where('status', CustomerRequestItem::STATUS_PUT_ASIDE)
@@ -370,8 +446,9 @@ class CustomerRequestService
     public function dashboardCounts(): array
     {
         return [
-            'due' => CustomerRequest::dueTodayOrOverdue()->count(),
-            'put_aside' => CustomerRequestItem::where('status', CustomerRequestItem::STATUS_PUT_ASIDE)->count(),
+            // Christmas orders have their own screens and are not counted here.
+            'due' => CustomerRequest::dueTodayOrOverdue()->general()->count(),
+            'put_aside' => CustomerRequestItem::where('status', CustomerRequestItem::STATUS_PUT_ASIDE)->onGeneralRequests()->count(),
             // Scanned in Receiving but not yet put aside or marked done.
             'arrived' => CustomerRequestItem::awaitingArrival()->whereNotNull('arrived_at')->count(),
         ];
@@ -526,12 +603,24 @@ class CustomerRequestService
      */
     private function headerFields(array $data): array
     {
-        return [
+        $fields = [
             'customer_name' => trim((string) ($data['customer_name'] ?? '')),
             'customer_phone' => self::nullIfBlank($data['customer_phone'] ?? null),
+            'customer_email' => self::nullIfBlank($data['customer_email'] ?? null),
+            'contact_method' => self::nullIfBlank($data['contact_method'] ?? null),
             'wanted_on' => self::nullIfBlank($data['wanted_on'] ?? null),
             'notes' => self::nullIfBlank($data['notes'] ?? null),
         ];
+
+        // Christmas order fields: only touched when the form posts them, so the
+        // everyday request form never blanks them.
+        foreach (['collection_slot', 'payment_status'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $fields[$key] = self::nullIfBlank($data[$key]);
+            }
+        }
+
+        return $fields;
     }
 
     /**
@@ -556,12 +645,17 @@ class CustomerRequestService
             'description' => $description,
             'quantity' => (float) ($item['quantity'] ?? 1),
             // A sourcing line has no supplier case, so it is always by the unit.
-            'unit' => self::isCaseLine($item) ? CustomerRequestItem::UNIT_CASE : CustomerRequestItem::UNIT_UNIT,
+            'unit' => self::lineUnit($item),
             // Only ever set by snapshotCaseUnits(), never from the client.
             'case_units' => self::isCaseLine($item) ? ($item['case_units'] ?? null) : null,
             'notes' => self::nullIfBlank($item['notes'] ?? null),
             'position' => $position,
         ];
+
+        // Veg, fruit or cheese on a Christmas order; everyday lines never post it.
+        if (array_key_exists('section', $item)) {
+            $fields['section'] = self::nullIfBlank($item['section']);
+        }
 
         // Put aside for the customer, or just got in and marked done. Left out
         // of the payload, a new line takes the default (held) and an edited line
@@ -709,6 +803,25 @@ class CustomerRequestService
     {
         return ($item['unit'] ?? CustomerRequestItem::UNIT_UNIT) === CustomerRequestItem::UNIT_CASE
             && self::nullIfBlank($item['product_code'] ?? null) !== null;
+    }
+
+    /**
+     * The unit a posted line is stored with: a Christmas order unit (kg, bag,
+     * bunch, euro worth) as posted, Case for a linked product taken by the case,
+     * and the single unit otherwise. The form requests decide which units a
+     * screen may post.
+     *
+     * @param  array<string, mixed>  $item
+     */
+    private static function lineUnit(array $item): string
+    {
+        $unit = $item['unit'] ?? CustomerRequestItem::UNIT_UNIT;
+
+        if (in_array($unit, CustomerRequestItem::CHRISTMAS_UNITS, true) && $unit !== CustomerRequestItem::UNIT_UNIT) {
+            return $unit;
+        }
+
+        return self::isCaseLine($item) ? CustomerRequestItem::UNIT_CASE : CustomerRequestItem::UNIT_UNIT;
     }
 
     private static function nullIfBlank(mixed $value): ?string

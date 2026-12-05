@@ -41,8 +41,8 @@
             <h2 class="shop-title">{{ $customerRequest->customer_name }}</h2>
 
             <p class="shop-meta">
-                Taken by {{ optional($customerRequest->creator)->name ?? 'unknown' }}
-                · {{ $customerRequest->created_at->format('D j M H:i') }}
+                Requested {{ $customerRequest->created_at->format('D j M H:i') }}
+                · logged by {{ optional($customerRequest->creator)->name ?? 'unknown' }}
                 @if ($customerRequest->closed_at)
                     · Closed {{ $customerRequest->closed_at->format('D j M H:i') }}@if ($customerRequest->closer) by {{ $customerRequest->closer->name }}@endif
                 @endif
@@ -62,8 +62,10 @@
                 <span class="shop-pill {{ $customerRequest->isOpen() ? 'shop-pill--ok' : 'shop-pill--muted' }}">{{ $customerRequest->isOpen() ? 'Open' : 'Closed' }}</span>
             </div>
 
-            @if ($customerRequest->customer_phone)
-                <span class="shop-inline"><x-shop.icon name="phone" size="sm" />{{ $customerRequest->customer_phone }}</span>
+            @if ($customerRequest->customer_phone || $customerRequest->customer_email || $customerRequest->contact_method)
+                <div class="shop-req__meta">
+                    @include('shop.partials.request-contact', ['request' => $customerRequest])
+                </div>
             @endif
 
             @if ($customerRequest->notes)

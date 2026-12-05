@@ -405,7 +405,7 @@ class ShopRequestsTest extends TestCase
 
         // Filter, search and the sheet.
         $response->assertSee('Open 1');
-        $response->assertSee('Search customer or item');
+        $response->assertSee('Search all tabs: customer, item or phone');
         $response->assertSee('New request');
         $response->assertSee('data-search-url="'.e(route('api.products.search')).'"', false);
         $response->assertSee('id="new-request-form"', false);
@@ -424,7 +424,7 @@ class ShopRequestsTest extends TestCase
 
         // Search hides whole groups, not just rows, and says when nothing is left.
         $response->assertSee('x-show="groupMatches($el)"', false);
-        $response->assertSee('Nothing matches your search.');
+        $response->assertSee('Nothing matches your search in any tab.');
 
         // The extra actions expand inside the card rather than floating over the
         // rows around it, so no control is ever underneath another.
@@ -574,10 +574,31 @@ class ShopRequestsTest extends TestCase
 
         $response = $this->actingAs($this->employee())->get('/customer-requests')->assertOk();
 
-        $response->assertSee('Due today <small>2</small>', false);
+        // The ordered line has its own tab, so Open holds the two pending ones.
+        $response->assertSee('Due today <small>1</small>', false);
         $response->assertSee('Coming up <small>1</small>', false);
-        $response->assertSee('Open 3');
+        $response->assertSee('Open 2');
+        $response->assertSee('Ordered 1');
         $response->assertSee('Put aside 1');
+        $response->assertDontSee('Line two');
+        $this->actingAs($this->employee())
+            ->get(route('customer-requests.index', ['show' => 'ordered']))
+            ->assertOk()
+            ->assertSee('Line two')
+            ->assertDontSee('Line one');
+
+        // All shows everything still outstanding on one screen, in its stage colours.
+        $all = $this->actingAs($this->employee())
+            ->get(route('customer-requests.index', ['show' => 'all']))
+            ->assertOk();
+        $all->assertSee('All 4');
+        $all->assertSee('Due today <small>3</small>', false);
+        foreach (['Line one', 'Line two', 'Someday', 'Waiting'] as $line) {
+            $all->assertSee($line);
+        }
+        foreach (['is-pending', 'is-ordered', 'is-aside'] as $stage) {
+            $all->assertSee('class="shop-req '.$stage.'"', false);
+        }
 
         // The put-aside line is not on the Open view; it has its own.
         $response->assertDontSee('Waiting');
@@ -785,13 +806,13 @@ class ShopRequestsTest extends TestCase
         // The guest board shows the date, without the name.
         $this->get('/customer-requests')
             ->assertOk()
-            ->assertSee('Taken '.now()->subDays(4)->format('D j M'))
+            ->assertSee('Requested '.now()->subDays(4)->format('D j M'))
             ->assertDontSee($taker->name);
 
         $this->actingAs($this->employee())
             ->get('/customer-requests')
             ->assertOk()
-            ->assertSee('Taken '.now()->subDays(4)->format('D j M').' by '.$taker->name);
+            ->assertSee('Requested '.now()->subDays(4)->format('D j M').' &middot; logged by '.$taker->name, false);
     }
 
     public function test_the_new_request_sheet_offers_the_put_aside_choice(): void
@@ -870,5 +891,164 @@ class ShopRequestsTest extends TestCase
 
         $this->assertLessThan(strpos($html, 'Row next week'), strpos($html, 'Row soon'));
         $this->assertLessThan(strpos($html, 'Row undated'), strpos($html, 'Row next week'));
+    }
+
+    public function test_search_fetches_the_rows_of_the_other_tabs(): void
+    {
+        $request = CustomerRequest::factory()->create(['customer_name' => 'Tabby Tess', 'customer_phone' => '087 555 0101']);
+        foreach ([
+            'Still pending' => CustomerRequestItem::STATUS_PENDING,
+            'On order' => CustomerRequestItem::STATUS_ORDERED,
+            'Held back' => CustomerRequestItem::STATUS_PUT_ASIDE,
+            'Picked up' => CustomerRequestItem::STATUS_COLLECTED,
+        ] as $description => $status) {
+            CustomerRequestItem::factory()->for($request, 'request')->create([
+                'description' => $description, 'status' => $status, 'status_changed_at' => now(),
+            ]);
+        }
+
+        // The board points its search at the fragment for the tab on screen.
+        $this->actingAs($this->employee())->get('/customer-requests')->assertOk()
+            ->assertSee('data-others-url="'.e(route('customer-requests.index', ['others' => 1])).'"', false);
+
+        $fragment = $this->actingAs($this->employee())
+            ->get(route('customer-requests.index', ['others' => 1]))
+            ->assertOk();
+
+        // Everything except the Open tab's own row, as rows only: no page shell.
+        $fragment->assertSee('In Ordered')->assertSee('On order');
+        $fragment->assertSee('In Put aside')->assertSee('Held back');
+        $fragment->assertSee('In Done')->assertSee('Picked up');
+        $fragment->assertDontSee('Still pending');
+        $fragment->assertDontSee('<html', false);
+        // Rows are searchable by phone number as well as name and item.
+        $fragment->assertSee('087 555 0101');
+
+        $this->actingAs($this->employee())
+            ->get(route('customer-requests.index', ['show' => 'aside', 'others' => 1]))
+            ->assertOk()
+            ->assertSee('Still pending')
+            ->assertDontSee('Held back');
+
+        // All already holds the three working tabs: only Done is fetched.
+        $this->actingAs($this->employee())
+            ->get(route('customer-requests.index', ['show' => 'all', 'others' => 1]))
+            ->assertOk()
+            ->assertSee('Picked up')
+            ->assertDontSee('Still pending')
+            ->assertDontSee('On order')
+            ->assertDontSee('Held back');
+    }
+
+    public function test_the_board_can_be_sorted_by_when_the_request_was_taken(): void
+    {
+        // Taken oldest to newest: Oldie, Middle, Newbie. Due the other way round.
+        foreach ([['Oldie Item', 10, '2030-03-01'], ['Middle Item', 5, '2030-02-01'], ['Newbie Item', 1, '2030-01-01']] as [$name, $daysAgo, $due]) {
+            $request = CustomerRequest::factory()->create(['wanted_on' => $due, 'created_at' => now()->subDays($daysAgo)]);
+            CustomerRequestItem::factory()->for($request, 'request')->create(['description' => $name]);
+        }
+
+        $staff = $this->employee();
+
+        $this->actingAs($staff)->get('/customer-requests')->assertOk()
+            ->assertSeeInOrder(['Newbie Item', 'Middle Item', 'Oldie Item']);
+
+        $this->actingAs($staff)->get(route('customer-requests.index', ['sort' => 'taken']))->assertOk()
+            ->assertSee('Oldest request first')
+            ->assertDontSee('Coming up')
+            ->assertSeeInOrder(['Oldie Item', 'Middle Item', 'Newbie Item']);
+
+        // Remembered for the session: the tab links carry no sort of their own.
+        $this->actingAs($staff)->get('/customer-requests')->assertOk()
+            ->assertSeeInOrder(['Oldie Item', 'Middle Item', 'Newbie Item']);
+
+        $this->actingAs($staff)->get(route('customer-requests.index', ['sort' => 'newest']))->assertOk()
+            ->assertSeeInOrder(['Newbie Item', 'Middle Item', 'Oldie Item']);
+
+        // Nonsense falls back to due date, and the phone dropdown lists every view.
+        $this->actingAs($staff)->get(route('customer-requests.index', ['sort' => 'sideways']))->assertOk()
+            ->assertSee('Coming up')
+            ->assertSee('shop-reqs-bar__view', false)
+            ->assertSee('Put aside (0)');
+    }
+
+    public function test_guests_cannot_fetch_the_search_fragment(): void
+    {
+        $this->get(route('customer-requests.index', ['others' => 1]))->assertForbidden();
+    }
+
+    public function test_a_request_records_how_the_customer_wants_to_be_contacted(): void
+    {
+        $this->actingAs($this->employee())
+            ->post(route('customer-requests.store'), [
+                'customer_name' => 'Wanda WhatsApp',
+                'customer_phone' => '087 123 4567',
+                'contact_method' => 'whatsapp',
+                'items' => [['description' => 'Rye flour', 'quantity' => 1]],
+            ])
+            ->assertRedirect(route('customer-requests.index'));
+
+        $request = CustomerRequest::where('customer_name', 'Wanda WhatsApp')->firstOrFail();
+        $this->assertSame('whatsapp', $request->contact_method);
+
+        $this->actingAs($this->employee())->get('/customer-requests')->assertOk()
+            ->assertSee('Prefers WhatsApp')
+            ->assertSee('href="https://wa.me/353871234567"', false);
+
+        // The edit screen can change it, and email brings its address with it.
+        $this->actingAs($this->employee())
+            ->put(route('customer-requests.update', $request), [
+                'customer_name' => 'Wanda WhatsApp',
+                'customer_phone' => '',
+                'customer_email' => 'wanda@example.com',
+                'contact_method' => 'email',
+                'items' => [['id' => $request->items->first()->id, 'description' => 'Rye flour', 'quantity' => 1]],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $request->refresh();
+        $this->assertSame('email', $request->contact_method);
+        $this->assertSame('mailto:wanda@example.com', $request->contactHref());
+
+        $this->actingAs($this->employee())->get(route('customer-requests.show', $request))->assertOk()
+            ->assertSee('Prefers Email')
+            ->assertSee('wanda@example.com');
+    }
+
+    public function test_the_chosen_contact_method_needs_its_number_or_address(): void
+    {
+        $base = ['customer_name' => 'No Details', 'items' => [['description' => 'Thing', 'quantity' => 1]]];
+
+        $this->actingAs($this->employee())
+            ->post(route('customer-requests.store'), $base + ['contact_method' => 'text'])
+            ->assertSessionHasErrors('customer_phone');
+
+        $this->actingAs($this->employee())
+            ->post(route('customer-requests.store'), $base + ['contact_method' => 'email', 'customer_phone' => '087 1'])
+            ->assertSessionHasErrors('customer_email');
+
+        $this->actingAs($this->employee())
+            ->post(route('customer-requests.store'), $base + ['contact_method' => 'pigeon'])
+            ->assertSessionHasErrors('contact_method');
+
+        // Not asked is fine, and is what every older request has.
+        $this->actingAs($this->employee())
+            ->post(route('customer-requests.store'), $base + ['contact_method' => ''])
+            ->assertSessionHasNoErrors();
+        $this->assertNull(CustomerRequest::where('customer_name', 'No Details')->firstOrFail()->contact_method);
+    }
+
+    public function test_contact_links_use_international_numbers_for_whatsapp(): void
+    {
+        $this->assertSame('353871234567', CustomerRequest::internationalDigits('087 123 4567'));
+        $this->assertSame('353871234567', CustomerRequest::internationalDigits('+353 (87) 123-4567'));
+        $this->assertSame('447700900123', CustomerRequest::internationalDigits('0044 7700 900123'));
+
+        $text = new CustomerRequest(['customer_phone' => '087 123 4567', 'contact_method' => 'text']);
+        $this->assertSame('sms:0871234567', $text->contactHref());
+
+        // No number, no link: the pill still says what they prefer.
+        $this->assertNull((new CustomerRequest(['contact_method' => 'whatsapp']))->contactHref());
+        $this->assertNull((new CustomerRequest(['customer_phone' => '087 1']))->contactHref());
     }
 }

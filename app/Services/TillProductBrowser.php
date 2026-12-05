@@ -58,6 +58,28 @@ class TillProductBrowser
     }
 
     /**
+     * Till-visible products across several POS categories, by name.
+     *
+     * A light read for pick lists: named columns only, so the IMAGE blob that
+     * `PRODUCTS.*` drags along is never loaded.
+     *
+     * @param  array<int, string>  $categoryIds
+     */
+    public function productsInCategories(array $categoryIds): EloquentCollection
+    {
+        if ($categoryIds === []) {
+            return new EloquentCollection;
+        }
+
+        return Product::query()
+            ->select(['PRODUCTS.ID', 'PRODUCTS.CODE', 'PRODUCTS.NAME', 'PRODUCTS.CATEGORY', 'PRODUCTS.ISSCALE'])
+            ->join('PRODUCTS_CAT', 'PRODUCTS_CAT.PRODUCT', '=', 'PRODUCTS.ID')
+            ->whereIn('PRODUCTS.CATEGORY', $categoryIds)
+            ->orderBy('PRODUCTS.NAME')
+            ->get();
+    }
+
+    /**
      * Search products by barcode or name.
      *
      * Default scope is ALL active products — invoicing sometimes needs items

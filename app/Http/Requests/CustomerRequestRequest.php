@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Models\CustomerRequest;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class CustomerRequestRequest extends FormRequest
@@ -31,7 +32,10 @@ class CustomerRequestRequest extends FormRequest
     {
         return [
             'customer_name' => ['required', 'string', 'max:120'],
-            'customer_phone' => ['nullable', 'string', 'max:40'],
+            // The number is needed to message them; the address to email them.
+            'customer_phone' => ['nullable', 'required_if:contact_method,whatsapp,text', 'string', 'max:40'],
+            'customer_email' => ['nullable', 'required_if:contact_method,email', 'email', 'max:160'],
+            'contact_method' => ['nullable', Rule::in(CustomerRequest::CONTACT_METHODS)],
             'wanted_on' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1', 'max:50'],
@@ -53,6 +57,10 @@ class CustomerRequestRequest extends FormRequest
     {
         return [
             'customer_name.required' => 'A customer name is required.',
+            'customer_phone.required_if' => 'A phone number is needed to contact them by WhatsApp or text.',
+            'customer_email.required_if' => 'An email address is needed to contact them by email.',
+            'customer_email.email' => 'That email address does not look right.',
+            'contact_method.in' => 'Choose email, WhatsApp or text as the contact method.',
             'items.required' => 'Add at least one item before saving.',
             'items.min' => 'Add at least one item before saving.',
             'items.max' => 'A request cannot have more than 50 items.',
@@ -109,7 +117,7 @@ class CustomerRequestRequest extends FormRequest
      */
     public function requestPayload(): array
     {
-        return Arr::only($this->validated(), ['customer_name', 'customer_phone', 'wanted_on', 'notes']);
+        return Arr::only($this->validated(), ['customer_name', 'customer_phone', 'customer_email', 'contact_method', 'wanted_on', 'notes']);
     }
 
     /**

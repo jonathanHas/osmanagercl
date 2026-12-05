@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **🎄 Christmas orders: fruit, veg and cheese** (2026-12-05)
+  - New section under Customer requests (`/customer-requests/christmas`, button on the requests board): take an order on a form that lists the favourites and everything on the till screen for Veg, Fruit and Cheese with a quantity box and a unit (each, kg, bag, bunch, € worth) beside each. Search finds anything else in the shop, and an item can be added as typed to be matched later.
+  - **Totals** adds up every open order per item and per unit ("3 kg + 6 bags"), for all days or one collection day, with who each amount is for; typed items wait under **To match**. **Orders** lists them by collection day and slot with payment and Packed / Collected; each order has a printable packing sheet.
+  - Managers and admins edit the **Favourites** list. Christmas orders do not appear in the everyday board tabs, the dashboard counts or Receiving's put-aside flags. Migration `2026_12_05_000002`. See `docs/features/christmas-orders.md`.
+- **📋 Customer requests: search every tab, Ordered tab, contact method** (2026-12-05)
+  - The search box on `/customer-requests` now finds a line whichever tab it is in (Open, Ordered, Put aside or Done in the last 30 days), and matches phone numbers and emails as well as customer and item. Matches from other tabs appear under "In Put aside" and so on, with their usual buttons.
+  - Lines marked ordered move to a new **Ordered** tab; **Open** holds only what nobody has acted on yet. An **All** tab shows open, ordered and put-aside lines together, tinted by stage (yellow not ordered, blue put aside, grey done).
+  - The board can be sorted by due date or by when it was requested (oldest or newest first); rows now say "Requested Tue 22 Sep · logged by …" instead of "Taken …", and on a phone the tabs become a dropdown.
+  - The search forgives spelling mistakes and word order when nothing matches as typed.
+  - New requests (and the edit screen) take a **Best way to contact them** choice: WhatsApp, Text or Email, with an email field when Email is picked. Staff rows show a "Prefers WhatsApp" pill that opens the chat, text or email. Migration `2026_12_05_000001`.
 - **🥑 Dynamis history on the F&V order review** (2026-12-04)
   - Each product's weekly sales graph on `/fruit-veg/orders` now carries an amber bar in every week it was on a Dynamis invoice, sized in the units the till sells so it compares with the sales points, and a caption under the graph such as `Dynamis 9 Nov (3 weeks ago) · 2 boxes · 10 kg` (a link to the invoice's pricing page for managers and admins). A new sort, **Longest since Dynamis order**, brings the products not ordered for longest to the top. Read from the imported Dynamis dockets; nothing new to enter. See `docs/features/dynamis-pricing.md`.
 - **🔎 Press a week on an order graph** (2026-12-04)
@@ -23,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- F&V order review: a product renamed during the sales period was listed twice, each row with part of its sales and its own suggested quantity (so it was over-suggested). The order now adds sales up per product id and takes the name and Fruit / Vegetables / Barcoded group from the product as it is today.
 - Compare Orders: sales sparkline peaks were cut off flat at the top of the chart, and the hover tooltip was clipped inside the tiny chart so the date could not be read. The tooltip now floats above the chart.
 - Compare Orders: the *Only in Order A* / *Only in Order B* panels are stacked instead of side by side, with charts more than twice the size that now also plot the current stock as a grey point after the last week, as the review page does.
 - Order review: adjusting a quantity while Christmas sales are showing no longer rescales the chart to the recent weeks only.

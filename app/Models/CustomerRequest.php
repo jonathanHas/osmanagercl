@@ -17,10 +17,74 @@ class CustomerRequest extends Model
 {
     use HasFactory;
 
+    public const CONTACT_EMAIL = 'email';
+
+    public const CONTACT_WHATSAPP = 'whatsapp';
+
+    public const CONTACT_TEXT = 'text';
+
+    /** How the customer would like to hear from us; null when they were not asked. */
+    public const CONTACT_METHODS = [
+        self::CONTACT_WHATSAPP,
+        self::CONTACT_TEXT,
+        self::CONTACT_EMAIL,
+    ];
+
+    public const CONTACT_LABELS = [
+        self::CONTACT_WHATSAPP => 'WhatsApp',
+        self::CONTACT_TEXT => 'Text',
+        self::CONTACT_EMAIL => 'Email',
+    ];
+
+    /**
+     * Country code put in front of a national number (087 ... becomes 35387 ...)
+     * for the WhatsApp link, which only takes international numbers.
+     */
+    public const DEFAULT_DIAL_CODE = '353';
+
+    /** An everyday pre-order or sourcing ask: what the requests board shows. */
+    public const TYPE_GENERAL = 'general';
+
+    /**
+     * A Christmas order (fruit, veg, cheese; hampers later). Kept off the
+     * everyday board, the dashboard counts and Receiving's put-aside flags; it
+     * has its own screens under customer-requests/christmas.
+     */
+    public const TYPE_CHRISTMAS = 'christmas';
+
+    public const TYPES = [
+        self::TYPE_GENERAL,
+        self::TYPE_CHRISTMAS,
+    ];
+
+    public const PAYMENT_UNPAID = 'unpaid';
+
+    public const PAYMENT_CASH = 'cash';
+
+    public const PAYMENT_CARD = 'card';
+
+    public const PAYMENT_LABELS = [
+        self::PAYMENT_UNPAID => 'Not paid',
+        self::PAYMENT_CASH => 'Paid cash',
+        self::PAYMENT_CARD => 'Paid card',
+    ];
+
+    /** The usual collection slots; the column also takes a typed time. */
+    public const COLLECTION_SLOTS = ['AM', 'PM'];
+
+    protected $attributes = [
+        'type' => self::TYPE_GENERAL,
+    ];
+
     protected $fillable = [
+        'type',
         'customer_name',
         'customer_phone',
+        'customer_email',
+        'contact_method',
         'wanted_on',
+        'collection_slot',
+        'payment_status',
         'notes',
         'closed_at',
         'created_by',
@@ -54,6 +118,95 @@ class CustomerRequest extends Model
     public function closer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'closed_by');
+    }
+
+    public function contactLabel(): ?string
+    {
+        return self::CONTACT_LABELS[$this->contact_method] ?? null;
+    }
+
+    /**
+     * A link that starts the conversation the customer asked for: WhatsApp chat,
+     * text message or email. Null when there is no preference, or the number or
+     * address it needs is missing.
+     */
+    public function contactHref(): ?string
+    {
+        $digits = preg_replace('/\D+/', '', (string) $this->customer_phone);
+
+        return match (true) {
+            $this->contact_method === self::CONTACT_EMAIL && filled($this->customer_email) => 'mailto:'.$this->customer_email,
+            $this->contact_method === self::CONTACT_TEXT && $digits !== '' => 'sms:'.(str_starts_with(trim((string) $this->customer_phone), '+') ? '+' : '').$digits,
+            $this->contact_method === self::CONTACT_WHATSAPP && $digits !== '' => 'https://wa.me/'.self::internationalDigits((string) $this->customer_phone),
+            default => null,
+        };
+    }
+
+    /**
+     * Digits only, with the country code: "+353 87 123 4567", "00353 87 ..." and
+     * "087 123 4567" all become 353871234567.
+     */
+    public static function internationalDigits(string $phone): string
+    {
+        $international = str_starts_with(trim($phone), '+');
+        $digits = preg_replace('/\D+/', '', $phone);
+
+        return match (true) {
+            $international => $digits,
+            str_starts_with($digits, '00') => substr($digits, 2),
+            str_starts_with($digits, '0') => self::DEFAULT_DIAL_CODE.substr($digits, 1),
+            default => $digits,
+        };
+    }
+
+    public function isChristmas(): bool
+    {
+        return $this->type === self::TYPE_CHRISTMAS;
+    }
+
+    public function isPaid(): bool
+    {
+        return in_array($this->payment_status, [self::PAYMENT_CASH, self::PAYMENT_CARD], true);
+    }
+
+    public function paymentLabel(): string
+    {
+        return self::PAYMENT_LABELS[$this->payment_status] ?? self::PAYMENT_LABELS[self::PAYMENT_UNPAID];
+    }
+
+    /**
+     * Where a Christmas order stands, from its lines: `cancelled` (nothing left
+     * on it), `collected`, `packed` (everything still wanted is put aside),
+     * `part` (some of it is) or `new`.
+     */
+    public function packingState(): string
+    {
+        $live = $this->items->reject(fn (CustomerRequestItem $item) => in_array($item->status, [
+            CustomerRequestItem::STATUS_CANCELLED,
+            CustomerRequestItem::STATUS_NOT_AVAILABLE,
+        ], true));
+
+        $packed = $live->where('status', CustomerRequestItem::STATUS_PUT_ASIDE)->count();
+        $waiting = $live->whereIn('status', CustomerRequestItem::AWAITING_ARRIVAL)->count();
+
+        return match (true) {
+            $live->isEmpty() => 'cancelled',
+            $waiting === 0 && $packed === 0 => 'collected',
+            $waiting === 0 => 'packed',
+            $packed > 0 => 'part',
+            default => 'new',
+        };
+    }
+
+    /** Everyday requests: everything that is not a Christmas order. */
+    public function scopeGeneral(Builder $query): Builder
+    {
+        return $query->where($query->qualifyColumn('type'), self::TYPE_GENERAL);
+    }
+
+    public function scopeChristmas(Builder $query): Builder
+    {
+        return $query->where($query->qualifyColumn('type'), self::TYPE_CHRISTMAS);
     }
 
     /**

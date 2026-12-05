@@ -1,0 +1,545 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\ChristmasOrderFavourite;
+use App\Models\CustomerRequest;
+use App\Models\CustomerRequestItem;
+use App\Models\Product;
+use App\Models\User;
+use App\Models\VegDetails;
+use App\Services\Shop\ProductImageUrls;
+use Carbon\CarbonInterface;
+use DomainException;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Christmas orders: fruit, veg and cheese a customer orders ahead and collects
+ * on a set day.
+ *
+ * An order is a CustomerRequest of type `christmas`, so the header, the lines,
+ * the status log and every status write are the everyday request's
+ * (CustomerRequestService). What lives here is what only Christmas needs: the
+ * pick list for the form, the orders by collection day, the totals per product
+ * across orders, and matching a line typed by hand to its till product.
+ *
+ * Line statuses are used as: pending (to pack) → put_aside (packed) →
+ * collected.
+ */
+class ChristmasOrderService
+{
+    /** POS category → the section of the form its till products are listed under. */
+    public const CATEGORY_SECTIONS = [
+        'SUB2' => CustomerRequestItem::SECTION_VEG,
+        'SUB3' => CustomerRequestItem::SECTION_VEG,
+        'SUB1' => CustomerRequestItem::SECTION_FRUIT,
+        '032' => CustomerRequestItem::SECTION_CHEESE,
+    ];
+
+    /** The tabs of the order form. `other` exists only for lines found by the shop-wide search. */
+    public const FORM_SECTIONS = [
+        CustomerRequestItem::SECTION_VEG,
+        CustomerRequestItem::SECTION_FRUIT,
+        CustomerRequestItem::SECTION_CHEESE,
+    ];
+
+    /** The stages an order is moved between as a whole. */
+    public const STAGES = [
+        'new' => CustomerRequestItem::STATUS_PENDING,
+        'packed' => CustomerRequestItem::STATUS_PUT_ASIDE,
+        'collected' => CustomerRequestItem::STATUS_COLLECTED,
+    ];
+
+    public function __construct(
+        private CustomerRequestService $requests,
+        private TillProductBrowser $till,
+        private ProductImageUrls $images,
+    ) {}
+
+    /**
+     * Picture URLs by product code: the till photo as a Shop thumbnail, else the
+     * supplier's picture, else nothing.
+     *
+     * @param  array<int, string|null>  $codes
+     * @return array<string, string|null>
+     */
+    public function imageUrls(array $codes): array
+    {
+        return $this->images->byCode($codes);
+    }
+
+    /**
+     * The form's pick list: per section, the favourites and then every other
+     * product of that section on the till screen, each with the unit it is most
+     * likely ordered in.
+     *
+     * A favourite linked to a till product replaces that product's own row, so
+     * nothing is listed twice.
+     *
+     * @return list<array{section: string, code: string|null, name: string, unit: string, favourite: bool, image_url: string|null}>
+     */
+    public function catalogue(): array
+    {
+        $products = $this->till->productsInCategories(array_keys(self::CATEGORY_SECTIONS));
+        $units = $this->defaultUnits($products);
+
+        // A favourite nobody has linked yet still counts as its till product when
+        // the names are the same ("Broccoli"), so it is not listed twice and its
+        // lines are linked from the start.
+        $byName = $products->keyBy(fn (Product $product) => self::CATEGORY_SECTIONS[$product->CATEGORY].'|'.self::normalise($product->NAME));
+
+        $favourites = ChristmasOrderFavourite::query()->orderBy('position')->orderBy('id')->get()
+            ->map(fn (ChristmasOrderFavourite $favourite) => [
+                'section' => $favourite->section,
+                'code' => $favourite->product_code
+                    ?: $byName->get($favourite->section.'|'.self::normalise($favourite->name))?->CODE,
+                'name' => $favourite->name,
+                'unit' => $favourite->default_unit,
+                'favourite' => true,
+            ]);
+
+        $favouriteCodes = $favourites->pluck('code')->filter()->map(fn ($code) => (string) $code)->flip();
+
+        $rows = [];
+
+        foreach (self::FORM_SECTIONS as $section) {
+            foreach ($favourites->where('section', $section) as $favourite) {
+                $rows[] = ['code' => $favourite['code'] !== null ? (string) $favourite['code'] : null] + $favourite;
+            }
+
+            foreach ($products as $product) {
+                if ((self::CATEGORY_SECTIONS[$product->CATEGORY] ?? null) !== $section || $favouriteCodes->has((string) $product->CODE)) {
+                    continue;
+                }
+
+                $rows[] = [
+                    'section' => $section,
+                    'code' => (string) $product->CODE,
+                    'name' => (string) $product->NAME,
+                    'unit' => $units[$product->CODE] ?? CustomerRequestItem::UNIT_UNIT,
+                    'favourite' => false,
+                ];
+            }
+        }
+
+        // One batched lookup for the whole list.
+        $urls = $this->imageUrls(array_column($rows, 'code'));
+
+        return array_map(
+            fn (array $row) => $row + ['image_url' => $row['code'] !== null ? ($urls[$row['code']] ?? null) : null],
+            $rows
+        );
+    }
+
+    /**
+     * The unit each till product is most likely ordered in: the fruit and veg
+     * label unit (kg unless it says each), and kg for cheese.
+     *
+     * @param  Collection<int, Product>  $products
+     * @return array<string, string>
+     */
+    private function defaultUnits(Collection $products): array
+    {
+        $labelUnits = VegDetails::query()
+            ->with('vegUnit')
+            ->whereIn('product', $products->pluck('CODE')->all())
+            ->get()
+            ->mapWithKeys(fn (VegDetails $details) => [(string) $details->product => strtolower((string) $details->unit_name)]);
+
+        $units = [];
+
+        foreach ($products as $product) {
+            $code = (string) $product->CODE;
+            $section = self::CATEGORY_SECTIONS[$product->CATEGORY] ?? null;
+
+            // Every cheese on the till is sold by the kilo. The till's ISSCALE
+            // flag says otherwise (it is off for all of them), so it is not used.
+            if ($section === CustomerRequestItem::SECTION_CHEESE) {
+                $units[$code] = CustomerRequestItem::UNIT_KG;
+
+                continue;
+            }
+
+            $units[$code] = ($labelUnits[$code] ?? 'kg') === 'kg' ? CustomerRequestItem::UNIT_KG : CustomerRequestItem::UNIT_UNIT;
+        }
+
+        return $units;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<int, array<string, mixed>>  $items
+     */
+    public function create(array $data, array $items, User $user): CustomerRequest
+    {
+        return $this->requests->create(
+            ['type' => CustomerRequest::TYPE_CHRISTMAS] + $data,
+            $items,
+            $user
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<int, array<string, mixed>>  $items
+     */
+    public function update(CustomerRequest $order, array $data, array $items, User $user): CustomerRequest
+    {
+        return $this->requests->update($order, $data, $items, $user);
+    }
+
+    /**
+     * Orders grouped by collection day, each day's orders in slot order (AM, PM,
+     * then typed times). Open orders by default; `$collected` gives the ones
+     * finished in the last 30 days instead.
+     *
+     * @return Collection<string, Collection<int, CustomerRequest>> keyed by date (Y-m-d), '' for no date, last
+     */
+    public function ordersByDay(bool $collected = false): Collection
+    {
+        $orders = CustomerRequest::christmas()
+            ->when(
+                $collected,
+                fn ($q) => $q->closed()->where('closed_at', '>=', now()->subDays(CustomerRequestService::RECENT_DAYS)),
+                fn ($q) => $q->open()
+            )
+            ->with('items')
+            ->get()
+            ->sortBy(fn (CustomerRequest $order) => sprintf(
+                '%s|%s|%s|%010d',
+                $order->wanted_on?->toDateString() ?? '9999-99-99',
+                self::slotSortKey($order->collection_slot),
+                mb_strtolower($order->customer_name),
+                $order->id
+            ))
+            ->values();
+
+        return $orders->groupBy(fn (CustomerRequest $order) => $order->wanted_on?->toDateString() ?? '');
+    }
+
+    /** How many Christmas orders are still open: the count on the board's link. */
+    public function openCount(): int
+    {
+        return CustomerRequest::christmas()->open()->count();
+    }
+
+    /**
+     * The collection days that still have open orders, with how many each has.
+     *
+     * @return list<array{date: string, label: string, orders: int}>
+     */
+    public function collectionDays(): array
+    {
+        return CustomerRequest::christmas()
+            ->open()
+            ->whereNotNull('wanted_on')
+            ->get(['id', 'wanted_on'])
+            ->groupBy(fn (CustomerRequest $order) => $order->wanted_on->toDateString())
+            ->sortKeys()
+            ->map(fn (Collection $orders, string $date) => [
+                'date' => $date,
+                'label' => $orders->first()->wanted_on->format('D j M'),
+                'orders' => $orders->count(),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * What is on order, added up per product across every open order.
+     *
+     * A linked line is grouped by its product; a typed line by its text, under
+     * `unmatched`, until someone matches it to a product. Quantities are summed
+     * per unit and never converted: "6 bags + 3 kg". `packed` is the part
+     * already put aside.
+     *
+     * @param  string|null  $date  one collection day (Y-m-d), or null for every day
+     * @return array{matched: list<array<string, mixed>>, unmatched: list<array<string, mixed>>}
+     */
+    public function totals(?string $date = null): array
+    {
+        $lines = CustomerRequestItem::query()
+            ->whereIn('status', CustomerRequestItem::OPEN_STATUSES)
+            ->whereHas('request', fn ($q) => $q->christmas()->open()
+                ->when($date !== null, fn ($q) => $q->whereDate('wanted_on', $date)))
+            ->with('request')
+            ->orderBy('id')
+            ->get();
+
+        $urls = $this->imageUrls($lines->pluck('product_code')->all());
+
+        $groups = $lines
+            ->groupBy(fn (CustomerRequestItem $line) => $line->isLinkedToProduct()
+                ? 'p:'.$line->product_code
+                : 't:'.self::normalise($line->description))
+            ->map(fn (Collection $group) => $this->totalRow($group, $urls))
+            ->sortBy(fn (array $row) => sprintf(
+                '%d|%s',
+                array_search($row['section'], array_keys(CustomerRequestItem::SECTION_LABELS), true),
+                mb_strtolower($row['name'])
+            ))
+            ->values();
+
+        [$matched, $unmatched] = $groups->partition(fn (array $row) => $row['code'] !== null);
+
+        return [
+            'matched' => $matched->values()->all(),
+            'unmatched' => $unmatched->values()->all(),
+        ];
+    }
+
+    /**
+     * @param  Collection<int, CustomerRequestItem>  $group
+     * @param  array<string, string|null>  $urls  picture URLs by product code
+     * @return array<string, mixed>
+     */
+    private function totalRow(Collection $group, array $urls = []): array
+    {
+        /** @var CustomerRequestItem $first */
+        $first = $group->first();
+
+        $sum = fn (Collection $lines) => self::quantitiesLabel(
+            $lines->groupBy('unit')->map(fn (Collection $unit) => $unit->sum(fn (CustomerRequestItem $l) => (float) $l->quantity))->all()
+        );
+
+        $packed = $group->where('status', CustomerRequestItem::STATUS_PUT_ASIDE);
+
+        return [
+            'item_id' => $first->id,
+            'code' => $first->isLinkedToProduct() ? $first->product_code : null,
+            'name' => $first->label(),
+            'image_url' => $first->isLinkedToProduct() ? ($urls[$first->product_code] ?? null) : null,
+            'section' => array_key_exists((string) $first->section, CustomerRequestItem::SECTION_LABELS)
+                ? $first->section
+                : CustomerRequestItem::SECTION_OTHER,
+            'total' => $sum($group),
+            'packed' => $packed->isEmpty() ? null : $sum($packed),
+            'lines' => $group
+                ->sortBy(fn (CustomerRequestItem $l) => sprintf(
+                    '%s|%s|%s',
+                    $l->request->wanted_on?->toDateString() ?? '9999-99-99',
+                    self::slotSortKey($l->request->collection_slot),
+                    mb_strtolower($l->request->customer_name)
+                ))
+                ->map(fn (CustomerRequestItem $l) => [
+                    'request_id' => $l->customer_request_id,
+                    'customer' => $l->request->customer_name,
+                    'quantity' => $l->quantityLabel(),
+                    'notes' => $l->notes,
+                    'when' => self::whenLabel($l->request),
+                    'packed' => $l->status === CustomerRequestItem::STATUS_PUT_ASIDE,
+                ])
+                ->values()
+                ->all(),
+        ];
+    }
+
+    /**
+     * Link a typed line to its till product. With `$sameText`, every other
+     * typed line on an open Christmas order with the same text is linked too,
+     * and so is an unlinked favourite of that name, so the next order taken
+     * from it is linked from the start.
+     *
+     * @return int lines linked
+     *
+     * @throws DomainException when the product does not exist
+     */
+    public function matchLine(CustomerRequestItem $line, string $code, bool $sameText, User $user): int
+    {
+        $product = Product::query()->where('CODE', $code)->first(['ID', 'CODE', 'NAME']);
+
+        if ($product === null) {
+            throw new DomainException('That product is no longer on the till.');
+        }
+
+        $text = self::normalise($line->description);
+
+        return DB::transaction(function () use ($line, $product, $sameText, $text, $user) {
+            $lines = collect([$line]);
+
+            if ($sameText) {
+                $lines = $lines->merge(
+                    CustomerRequestItem::query()
+                        ->whereKeyNot($line->id)
+                        ->whereNull('product_code')
+                        ->whereIn('status', CustomerRequestItem::OPEN_STATUSES)
+                        ->whereHas('request', fn ($q) => $q->christmas()->open())
+                        ->get()
+                        ->filter(fn (CustomerRequestItem $other) => self::normalise($other->description) === $text)
+                );
+
+                ChristmasOrderFavourite::query()
+                    ->whereNull('product_code')
+                    ->get()
+                    ->filter(fn (ChristmasOrderFavourite $favourite) => self::normalise($favourite->name) === $text)
+                    ->each(fn (ChristmasOrderFavourite $favourite) => $favourite->update(['product_code' => $product->CODE]));
+            }
+
+            foreach ($lines as $match) {
+                // The typed text stays in `description`, so what the customer
+                // asked for can still be read beside the product it became.
+                $match->forceFill([
+                    'product_code' => $product->CODE,
+                    'product_name' => $product->NAME,
+                ])->save();
+
+                $match->request()->update(['updated_by' => $user->id]);
+            }
+
+            return $lines->count();
+        });
+    }
+
+    /**
+     * Move a whole order to a stage: back to `new`, `packed` or `collected`.
+     *
+     * Each line walks the everyday request's allowed moves to get there (a
+     * pending line is put aside before it is collected), so every step is logged
+     * and the order closes itself when the last line is collected. Lines that
+     * were cancelled or marked not available are left as they are.
+     */
+    public function setStage(CustomerRequest $order, string $stage, User $user): CustomerRequest
+    {
+        $target = self::STAGES[$stage] ?? null;
+
+        if ($target === null) {
+            throw new DomainException("Unknown stage '{$stage}'.");
+        }
+
+        return DB::transaction(function () use ($order, $target, $user) {
+            foreach ($order->items()->get() as $line) {
+                foreach (self::pathTo($line->status, $target) as $step) {
+                    $line = $this->requests->changeItemStatus($line, $step, $user);
+                }
+            }
+
+            return $order->fresh(['items']);
+        });
+    }
+
+    /**
+     * The statuses to step through from one status to another, staying on the
+     * packing road (pending, ordered, put aside, collected). Empty when already
+     * there or when the line is off that road.
+     *
+     * @return list<string>
+     */
+    private static function pathTo(string $from, string $to): array
+    {
+        $road = [
+            CustomerRequestItem::STATUS_PENDING,
+            CustomerRequestItem::STATUS_ORDERED,
+            CustomerRequestItem::STATUS_PUT_ASIDE,
+            CustomerRequestItem::STATUS_COLLECTED,
+        ];
+
+        if ($from === $to || ! in_array($from, $road, true)) {
+            return [];
+        }
+
+        $paths = [$from => []];
+        $queue = [$from];
+
+        while ($queue !== []) {
+            $at = array_shift($queue);
+
+            foreach (CustomerRequestItem::ALLOWED_TRANSITIONS[$at] ?? [] as $next) {
+                if (! in_array($next, $road, true) || isset($paths[$next])) {
+                    continue;
+                }
+
+                $paths[$next] = [...$paths[$at], $next];
+
+                if ($next === $to) {
+                    return $paths[$next];
+                }
+
+                $queue[] = $next;
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * Replace the favourites with the list a manager saved.
+     *
+     * @param  array<int, array<string, mixed>>  $favourites  section, name, product_code?, default_unit
+     */
+    public function saveFavourites(array $favourites): void
+    {
+        DB::transaction(function () use ($favourites) {
+            ChristmasOrderFavourite::query()->delete();
+
+            foreach (array_values($favourites) as $position => $favourite) {
+                ChristmasOrderFavourite::create([
+                    'section' => $favourite['section'],
+                    'name' => trim((string) $favourite['name']),
+                    'product_code' => filled($favourite['product_code'] ?? null) ? (string) $favourite['product_code'] : null,
+                    'default_unit' => $favourite['default_unit'] ?? CustomerRequestItem::UNIT_UNIT,
+                    'position' => $position,
+                ]);
+            }
+        });
+    }
+
+    /**
+     * "6 bags + 3 kg + 2": one figure per unit, in the form's unit order with
+     * single items first.
+     *
+     * @param  array<string, float>  $byUnit
+     */
+    public static function quantitiesLabel(array $byUnit): string
+    {
+        $order = array_flip(CustomerRequestItem::CHRISTMAS_UNITS);
+
+        uksort($byUnit, fn (string $a, string $b) => ($order[$a] ?? 99) <=> ($order[$b] ?? 99));
+
+        $parts = [];
+
+        foreach ($byUnit as $unit => $quantity) {
+            $parts[] = $unit === CustomerRequestItem::UNIT_UNIT && count($byUnit) > 1
+                ? CustomerRequestItem::formatQuantity($quantity).' each'
+                : CustomerRequestItem::quantityWithUnit($quantity, $unit);
+        }
+
+        return implode(' + ', $parts);
+    }
+
+    /** "Tue 23 Dec · AM", or "No date" when the order has neither. */
+    public static function whenLabel(CustomerRequest $order): string
+    {
+        $parts = array_filter([
+            $order->wanted_on instanceof CarbonInterface ? $order->wanted_on->format('D j M') : null,
+            $order->collection_slot,
+        ]);
+
+        return $parts === [] ? 'No date' : implode(' · ', $parts);
+    }
+
+    /**
+     * The text typed lines are grouped by: lower case, punctuation and extra
+     * spaces dropped, so "Brussel Sprouts " and "brussel sprouts." are one item.
+     */
+    public static function normalise(?string $text): string
+    {
+        $text = mb_strtolower(trim((string) $text));
+        $text = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $text) ?? $text;
+
+        return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+    }
+
+    /** AM before PM before a typed time, and no slot last. */
+    private static function slotSortKey(?string $slot): string
+    {
+        $slot = trim((string) $slot);
+
+        return match (true) {
+            $slot === '' => '9',
+            strcasecmp($slot, 'AM') === 0 => '1',
+            strcasecmp($slot, 'PM') === 0 => '3',
+            default => '2'.mb_strtolower($slot),
+        };
+    }
+}

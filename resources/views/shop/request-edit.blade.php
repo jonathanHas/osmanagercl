@@ -40,14 +40,11 @@
                     @enderror
                 </div>
 
-                <div class="shop-field">
-                    <label class="shop-field__label" for="customer_phone">Phone &middot; not shown on the public board</label>
-                    <input class="shop-input" id="customer_phone" name="customer_phone" type="tel"
-                           inputmode="tel" value="{{ $value('customer_phone') }}" maxlength="40" autocomplete="off">
-                    @error('customer_phone')
-                        <span class="shop-pill shop-pill--bad">{{ $message }}</span>
-                    @enderror
-                </div>
+                @include('shop.partials.request-contact-fields', [
+                    'phone' => $value('customer_phone'),
+                    'email' => $value('customer_email'),
+                    'method' => $value('contact_method'),
+                ])
 
                 <div class="shop-field">
                     <label class="shop-field__label" for="wanted_on">Due</label>

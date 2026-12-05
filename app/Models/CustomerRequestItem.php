@@ -105,8 +105,52 @@ class CustomerRequestItem extends Model
         self::UNIT_CASE,
     ];
 
+    /** Christmas order units. `unit` reads as "each" there. */
+    public const UNIT_KG = 'kg';
+
+    public const UNIT_BAG = 'bag';
+
+    public const UNIT_BUNCH = 'bunch';
+
+    /** By value: "15 euro of Mediterranean". */
+    public const UNIT_EUR = 'eur';
+
+    /** What a Christmas order line can be taken in, in the order the form lists them. */
+    public const CHRISTMAS_UNITS = [
+        self::UNIT_UNIT,
+        self::UNIT_KG,
+        self::UNIT_BAG,
+        self::UNIT_BUNCH,
+        self::UNIT_EUR,
+    ];
+
+    public const CHRISTMAS_UNIT_LABELS = [
+        self::UNIT_UNIT => 'each',
+        self::UNIT_KG => 'kg',
+        self::UNIT_BAG => 'bag',
+        self::UNIT_BUNCH => 'bunch',
+        self::UNIT_EUR => '€ worth',
+    ];
+
+    public const SECTION_VEG = 'veg';
+
+    public const SECTION_FRUIT = 'fruit';
+
+    public const SECTION_CHEESE = 'cheese';
+
+    public const SECTION_OTHER = 'other';
+
+    /** The parts of a Christmas order, in the order they are packed and printed. */
+    public const SECTION_LABELS = [
+        self::SECTION_VEG => 'Veg',
+        self::SECTION_FRUIT => 'Fruit',
+        self::SECTION_CHEESE => 'Cheese',
+        self::SECTION_OTHER => 'Other',
+    ];
+
     protected $fillable = [
         'customer_request_id',
+        'section',
         'product_code',
         'product_name',
         'description',
@@ -166,9 +210,26 @@ class CustomerRequestItem extends Model
         return $query->whereIn('status', self::OPEN_STATUSES);
     }
 
+    /**
+     * Lines Receiving should flag when their product is scanned. Christmas
+     * order lines are left out: they are packed from the shop floor, not held
+     * off a delivery.
+     */
     public function scopeAwaitingArrival(Builder $query): Builder
     {
-        return $query->whereIn('status', self::AWAITING_ARRIVAL);
+        return $query->whereIn('status', self::AWAITING_ARRIVAL)->onGeneralRequests();
+    }
+
+    /** Lines of everyday requests, not of Christmas orders. */
+    public function scopeOnGeneralRequests(Builder $query): Builder
+    {
+        return $query->whereHas('request', fn (Builder $q) => $q->general());
+    }
+
+    /** Lines of Christmas orders. */
+    public function scopeOnChristmasOrders(Builder $query): Builder
+    {
+        return $query->whereHas('request', fn (Builder $q) => $q->christmas());
     }
 
     public function scopeForBarcodes(Builder $query, array $barcodes): Builder
@@ -292,6 +353,10 @@ class CustomerRequestItem extends Model
     {
         $number = self::formatQuantity($this->quantity);
 
+        if (in_array($this->unit, [self::UNIT_KG, self::UNIT_BAG, self::UNIT_BUNCH, self::UNIT_EUR], true)) {
+            return self::quantityWithUnit($this->quantity, $this->unit);
+        }
+
         if (! $this->isByTheCase()) {
             return $number;
         }
@@ -299,6 +364,29 @@ class CustomerRequestItem extends Model
         $label = $number.' '.((float) $this->quantity === 1.0 ? 'case' : 'cases');
 
         return $this->case_units ? $label.' of '.$this->case_units : $label;
+    }
+
+    /**
+     * A Christmas order quantity in words: "2 bags", "1.5 kg", "€15 worth",
+     * "3 bunches", and a bare "4" for single items.
+     */
+    public static function quantityWithUnit(mixed $quantity, ?string $unit): string
+    {
+        $number = self::formatQuantity($quantity);
+        $one = (float) $quantity === 1.0;
+
+        return match ($unit) {
+            self::UNIT_KG => $number.' kg',
+            self::UNIT_BAG => $number.' '.($one ? 'bag' : 'bags'),
+            self::UNIT_BUNCH => $number.' '.($one ? 'bunch' : 'bunches'),
+            self::UNIT_EUR => '€'.$number.' worth',
+            default => $number,
+        };
+    }
+
+    public function sectionLabel(): string
+    {
+        return self::SECTION_LABELS[$this->section] ?? self::SECTION_LABELS[self::SECTION_OTHER];
     }
 
     /**

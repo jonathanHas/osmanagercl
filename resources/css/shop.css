@@ -507,6 +507,26 @@ textarea.shop-input { min-height: 112px; padding: 14px 20px; border-radius: var(
 .shop-req__actions > .shop-btn { flex: 1; }
 .shop-req.is-done { background: transparent; box-shadow: inset 0 0 0 2px var(--shop-line); }
 .shop-req.is-done .shop-req__title { color: var(--shop-ink-2); }
+/* The board's bar: tabs, sort and search on one line where they fit. On a phone
+   the tabs give way to a dropdown, which sits beside the sort, search below. */
+.shop-reqs-bar > .shop-select { width: auto; flex: 1 1 0; min-width: 0; }
+.shop-reqs-bar__tabs { display: none; }
+.shop-reqs-bar > .shop-search { flex-basis: 100%; max-width: none; }
+@media (min-width: 768px) {
+  .shop-reqs-bar > .shop-reqs-bar__view { display: none; }
+  .shop-reqs-bar__tabs { display: inline-flex; }
+  .shop-reqs-bar > .shop-reqs-bar__sort { flex: none; margin-left: auto; }
+  .shop-reqs-bar > .shop-search { flex: 1 1 220px; max-width: 360px; }
+}
+/* Status at a glance (2026-12-05): a tint and a left band per stage. Yellow is
+   "nobody has ordered this yet", plain is on order, blue is put aside and
+   waiting for the customer; finished rows are greyed. The blue is the board's
+   own: the Shop palette has no cool colour. */
+.shop-req.is-pending { background: color-mix(in srgb, var(--shop-warn-soft) 55%, var(--shop-surface)); box-shadow: inset 6px 0 0 var(--shop-warn), var(--shop-shadow-sm); }
+.shop-req.is-ordered { box-shadow: inset 6px 0 0 var(--shop-line-strong, var(--shop-line)), var(--shop-shadow-sm); }
+.shop-req.is-aside { background: #e6eff8; box-shadow: inset 6px 0 0 #4f86c0, var(--shop-shadow-sm); }
+.shop-req.is-done .shop-thumb, .shop-req.is-done .shop-req__date, .shop-req.is-done .shop-req__meta, .shop-req.is-done .shop-steps { opacity: 0.6; }
+.shop-req.is-done .shop-thumb { filter: grayscale(1); }
 .shop-more { position: relative; flex: none; }
 .shop-more > summary { list-style: none; }
 .shop-more > summary::-webkit-details-marker { display: none; }
@@ -819,4 +839,71 @@ textarea.shop-input { min-height: 112px; padding: 14px 20px; border-radius: var(
 /* The picker's results sit in the sheet's scrolling flex column: without this they
    shrink to fit and the list's own overflow clips the last rows. */
 .shop .shop-dyn-results { flex: none; }
+/* Christmas orders (resources/views/shop/christmas/). The form lists every item
+   with a quantity box and a unit beside it; a row with a quantity is on the order. */
+.shop .shop-xmas { display: flex; flex-direction: column; gap: var(--shop-space-4); min-width: 0; }
+.shop .shop-xmas-fields { display: grid; gap: var(--shop-space-4); }
+.shop .shop-xmas-row { gap: var(--shop-space-2); min-height: 0; padding: var(--shop-space-2) var(--shop-space-3); }
+.shop .shop-xmas-row > .shop-input { flex: none; width: 84px; padding: 0 10px; text-align: center; font-weight: var(--shop-fw-heavy); font-variant-numeric: tabular-nums; }
+.shop .shop-xmas-row > .shop-select { width: 128px; padding: 0 40px 0 16px; text-align: left; font-weight: var(--shop-fw-medium); background-position: right 12px center; }
+.shop .shop-xmas-row.is-on { background: var(--shop-accent-tint); }
+/* The picture, or its placeholder, at one size on every row so names line up. */
+.shop .shop-xmas-row > .shop-thumb, .shop .shop-xmas-row > .shop-row__lead, .shop .shop-xmas-line > .shop-thumb, .shop .shop-xmas-line > .shop-row__lead { width: 48px; height: 48px; border-radius: var(--shop-radius-sm); }
+.shop .shop-xmas-row > .shop-row__lead, .shop .shop-xmas-line > .shop-row__lead { color: var(--shop-ink-3); }
+.shop .shop-xmas-row.is-on > .shop-input { border-color: var(--shop-accent); }
+.shop .shop-xmas-line { align-items: flex-start; gap: var(--shop-space-2); padding: var(--shop-space-3); }
+.shop .shop-xmas-line .shop-input { min-height: 44px; margin-top: 4px; padding: 0 14px; font-size: var(--shop-fs-sm); }
+.shop .shop-xmas-line > .shop-iconbtn { width: 44px; height: 44px; }
+.shop .shop-seg__opt > .shop-pill { min-height: 24px; padding: 0 8px; }
+/* The order list: the row is a link, with its pills and one action beside it. */
+.shop .shop-xmas-order { flex-wrap: wrap; }
+.shop a.shop-row__main { color: inherit; text-decoration: none; min-width: 200px; }
+/* Totals: a figure per unit can be long ("6 bags + 3 kg + 2 each"), so it wraps. */
+.shop .shop-xmas-total { align-items: flex-start; flex-wrap: wrap; }
+.shop .shop-xmas-total .shop-row__aside { max-width: 45%; }
+.shop .shop-xmas-total .shop-row__qty { white-space: normal; line-height: 1.15; }
+.shop .shop-xmas-who { display: flex; flex-wrap: wrap; gap: 6px; }
+.shop .shop-xmas-who__line { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 12px; border-radius: var(--shop-radius-sm); background: var(--shop-surface-2); color: var(--shop-ink); text-decoration: none; }
+.shop .shop-xmas-who__line small { color: var(--shop-ink-2); font-size: inherit; }
+.shop .shop-xmas-who__line.is-packed { background: var(--shop-ok-soft); color: var(--shop-ok-ink); }
+/* The packing sheet's tick box: empty until the line is packed. */
+.shop .shop-xmas-tick { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; border: 2px solid var(--shop-line-strong); color: transparent; }
+.shop .shop-xmas-tick.is-done { background: var(--shop-ok); border-color: var(--shop-ok); color: var(--shop-on-accent); }
+.shop .shop-print .shop-actions { flex-wrap: wrap; }
+.shop .shop-print .shop-actions .shop-btn { flex: 1 1 auto; min-width: 0; padding: 0 18px; }
+.shop .shop-xmas-fav { align-items: flex-start; flex-wrap: wrap; }
+.shop .shop-xmas-fav .shop-select { width: auto; flex: none; }
+.shop .shop-xmas-up { transform: rotate(180deg); }
+/* Phones: the name needs the room, so the quantity box and unit shrink. */
+@media (max-width: 599px) {
+  .shop .shop-xmas-row { padding: var(--shop-space-2); }
+  .shop .shop-xmas-row > .shop-thumb, .shop .shop-xmas-row > .shop-row__lead { width: 40px; height: 40px; }
+  .shop .shop-xmas-row > .shop-row__lead > .shop-ico { width: 20px; height: 20px; }
+  .shop .shop-xmas-row .shop-row__title { font-size: var(--shop-fs-sm); overflow-wrap: break-word; }
+  .shop .shop-xmas-row > .shop-input { width: 60px; padding: 0 6px; }
+  .shop .shop-xmas-row > .shop-select { width: 98px; padding: 0 30px 0 12px; font-size: var(--shop-fs-sm); background-position: right 8px center; }
+  /* Totals: who it is for drops under the name, total and button, full width. */
+  .shop .shop-xmas-total > .shop-row__main { display: contents; }
+  .shop .shop-xmas-total .shop-row__title { flex: 1 1 0; min-width: 0; }
+  .shop .shop-xmas-total > .shop-photo .shop-thumb, .shop .shop-xmas-total > .shop-photo .shop-row__lead, .shop .shop-xmas-total > .shop-row__lead { width: 40px; height: 40px; }
+  .shop .shop-xmas-total .shop-xmas-who { order: 5; flex: 1 1 100%; }
+  .shop .shop-print .shop-actions .shop-btn--lg { min-height: var(--shop-tap); font-size: var(--shop-fs-md); }
+}
+@media (min-width: 700px) { .shop .shop-xmas-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1000px) {
+  .shop .shop-xmas { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+  .shop .shop-xmas__order { position: sticky; top: calc(var(--shop-topbar-h) + var(--shop-space-4)); max-height: calc(100dvh - var(--shop-topbar-h) - 140px); overflow-y: auto; }
+}
+/* Printing the totals and a packing sheet (main carries .shop-print): paper
+   gets the lists only, in black on white, with the tick boxes empty to fill in. */
+@media print {
+  .shop:has(.shop-print) { background: #fff; }
+  .shop:has(.shop-print) .shop-topbar, .shop:has(.shop-print) .shop-toasts, .shop .shop-print .shop-actions, .shop .shop-print .shop-noprint, .shop .shop-print .shop-sheet-backdrop { display: none !important; }
+  .shop .shop-print { max-width: none; padding: 0; gap: 12px; }
+  .shop .shop-print .shop-card, .shop .shop-print .shop-list { box-shadow: none; border: 1px solid #999; border-radius: 8px; background: #fff; }
+  .shop .shop-print .shop-row { min-height: 0; padding: 6px 10px; break-inside: avoid; }
+  .shop .shop-print .shop-xmas-who__line { background: none; padding: 0 10px 0 0; }
+  .shop .shop-print .shop-photo, .shop .shop-print .shop-xmas-total > .shop-row__lead { display: none; }
+  .shop .shop-print .shop-xmas-tick, .shop .shop-print .shop-xmas-tick.is-done { background: #fff; border-color: #000; color: transparent; }
+}
 /* === APP ADDITIONS END === */

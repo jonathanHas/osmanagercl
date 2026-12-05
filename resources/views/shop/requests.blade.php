@@ -28,6 +28,7 @@
             @include('shop.partials.requests-staff', [
                 'rows' => $rows,
                 'view' => $view,
+                'sort' => $sort,
                 'openNew' => $openNew,
                 'seedItems' => $seedItems,
                 'searchUrl' => $searchUrl,

@@ -11,6 +11,8 @@ Customer Requests moves that spreadsheet into the app:
 - A request is one customer plus a wanted-by date and **one or more lines**. Each line is either a stocked POS product (picked by barcode scan or typeahead) or a free-text item to source, and carries its own status.
 - Reminders in three places: the board, a dashboard banner counting requests due and items put aside awaiting collection, and a **"Put aside for …" flag on the legacy delivery match / scan screen** when a delivered barcode is on an open request.
 
+**Christmas orders** are requests of type `christmas` with their own screens; this board, its counts and Receiving's flags only ever see `general` requests. See [Christmas Orders](./christmas-orders.md).
+
 ## Architecture
 
 ### Components
@@ -31,6 +33,8 @@ CREATE TABLE customer_requests (
     id              BIGINT PRIMARY KEY,
     customer_name   VARCHAR(120) NOT NULL,          -- free text, not linked to the accounts `customers` table
     customer_phone  VARCHAR(40) NULL,
+    customer_email  VARCHAR(160) NULL,              -- needed when contact_method is 'email'
+    contact_method  VARCHAR(16) NULL,               -- 'whatsapp' | 'text' | 'email'; NULL = not asked
     wanted_on       DATE NULL,                      -- "due today" from this date
     notes           TEXT NULL,
     closed_at       TIMESTAMP NULL,                 -- set when no line is still open
@@ -320,7 +324,31 @@ php artisan test --filter=CustomerRequest
 - The Laravel-native delivery scan screen (`/deliveries/{id}/scan`) does not show the flag; only the legacy match screen that shop staff use does. The hook point there would be `DeliveryController::formatDeliveryItem()`.
 - No email or push reminder; the board, the dashboard and the delivery screen are the reminders.
 
+## Preferred contact method (2026-12-05)
+
+When taking a request staff can record how the customer wants to hear from us:
+**WhatsApp**, **Text** or **Email**, or leave it at *Not asked* (`contact_method`
+NULL, which is what every earlier request has). The choice sits under the phone
+field on the New request sheet and the edit screen
+(`shop/partials/request-contact-fields`); choosing Email reveals an email field.
+
+- Validation (`CustomerRequestRequest`): WhatsApp and Text need a phone number,
+  Email needs an address.
+- Staff rows and the detail page show a **Prefers WhatsApp / Text / Email** pill
+  (`shop/partials/request-contact`). It is a link when there is something to
+  link to: `https://wa.me/<number>`, `sms:` or `mailto:`
+  (`CustomerRequest::contactHref()`).
+- WhatsApp links need an international number, so a national one gets
+  `CustomerRequest::DEFAULT_DIAL_CODE` (353): `087 123 4567` → `353871234567`.
+  Numbers typed with `+` or `00` are left as they are.
+- Like the phone number, none of this is rendered on the public guest board.
+- Nothing is sent by the app; the pill only opens the right app on the device.
+
+**Deploy step**: `php artisan migrate --force` (migration
+`2026_12_05_000001_add_contact_method_to_customer_requests`).
+
 ## Changelog
+- **2026-12-05**: Ordered lines get their own **Ordered** tab (Open is now pending only); the board search reaches every tab; preferred contact method (WhatsApp / Text / Email) and `customer_email` on a request.
 
 - **2026-09-10**: Initial release.
 - **2026-10-07**: Lines can be taken by the case or by the unit; the New request sheet shows case size, stock and price for the picked product (requests cycle 1).
@@ -331,16 +359,31 @@ php artisan test --filter=CustomerRequest
 
 The staff view is a list of request **rows**, not cards:
 
-- **Views** via `?show=`: `open` (pending or ordered, the default), `aside`
+- **Views** via `?show=`: `all` (everything outstanding on one screen: open,
+  ordered and put aside, told apart by the stage colours; 2026-12-05), `open` (pending, the default), `ordered` (ordered
+  from the supplier, waiting to come in; its own tab since 2026-12-05), `aside`
   (put aside), `done` (collected / not available / cancelled in the last 30 days,
-  newest first). `?closed=1` is kept as an alias of `show=done`. Guests are always
-  given the `board` view — everything still outstanding, put-aside lines included
-  — on the unchanged cycle 12 cards.
+  newest first). The list is `CustomerRequestService::STAFF_VIEWS`. `?closed=1`
+  is kept as an alias of `show=done`. Guests are always given the `board` view —
+  everything still outstanding, ordered and put-aside lines included — on the
+  unchanged cycle 12 cards.
+- **Sort** via `?sort=`: `due` (the default: arrived first, then due date, split
+  into Due today / Coming up), `taken` (when the customer made the request, oldest
+  first; shown as **Requested**) or `newest`. By date requested the list is one run with no due split. The
+  choice is kept in the session (`customer-requests.sort`), so tab links carry
+  no sort. `CustomerRequestService::SORTS`. Staff only; guests always get `due`.
+- **Phones**: under 768px the tab strip is replaced by a `<select>` of the same
+  views (`shop-reqs-bar__view`), beside the sort, with the search underneath.
 - **A row** is a date block (Today / Late / the date, or "No date"), the item and
   customer, a three-step lifecycle strip (Ordered → Put aside → Collected), one
   primary next-step button and a `<details>` "more" menu (Edit, Put aside now,
   Undo last step, Not available, Cancel request). Finished lines get `is-done`;
   not-available and cancelled lines strike the strip through with `is-stopped`.
+- **Stage colours** (2026-12-05): `request-row` puts one stage class on the row
+  and `shop.css` tints it with a left band: `is-pending` yellow (not ordered
+  yet), `is-ordered` plain, `is-aside` blue (waiting for the customer),
+  `is-done` greyed with a grey photo. The blue is the board's own; the Shop
+  palette has no cool colour.
 - Every action is still a plain form to the existing endpoints. There is no
   confirm dialog: "Undo last step" and "Reopen" are the safety net, which is what
   the backwards transitions in `ALLOWED_TRANSITIONS` are for.
@@ -348,11 +391,25 @@ The staff view is a list of request **rows**, not cards:
   the window scroll position in `sessionStorage` on any submit inside the board
   and restores it after the reload (same URL, within 30 seconds), so staff stay
   where they were on a long sheet.
-- **Search** filters the rows already on screen (`data-text` + `x-show`); it does
-  not fetch. **New request** lives in the sticky bottom bar and opens a sheet
-  (a side sheet, a bottom sheet on phones) holding the cycle 12 form.
+- **Search** reaches every tab (2026-12-05). The page holds only the rows of
+  the tab on screen and filters them as you type (`data-text` + `x-show`). On the
+  first keystroke `requests-board.js` fetches `?show=<tab>&others=1` once: the
+  same `index` action returns `shop/partials/requests-others`, the rows of the
+  other tabs (only Done when on All) under "In Ordered" / "In Put aside" / "In Done" headings,
+  which are dropped into the board and filtered by the same code. Staff only
+  (403 otherwise, so an expired session shows "Could not search the other tabs"
+  with a retry rather than a login page). `data-text` holds the customer, item,
+  phone and email. Every word typed must match, in any order. When nothing
+  matches as typed on any tab, the search forgives spelling (Levenshtein in
+  `requests-board.js`, same allowances as the product search: none under 4
+  letters or for numbers, 1 edit for 4-6 letters, 2 beyond) and a notice says
+  the closest matches are showing. A search in progress survives the reload after a status tap,
+  along with the scroll position. Done still means the last 30 days. **New
+  request** lives in the sticky bottom bar and opens a sheet (a side sheet, a
+  bottom sheet on phones) holding the cycle 12 form.
 - `CustomerRequestService::boardRows($view)` replaces `boardCards()` and returns
-  `due` / `open` / `done` / `counts`.
+  `due` / `open` / `done` / `counts` (`open`, `ordered`, `aside`);
+  `otherViewRows($view)` feeds the search fragment.
 
 ## Shop mode board (cycle 12)
 

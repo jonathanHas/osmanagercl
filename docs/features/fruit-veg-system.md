@@ -905,6 +905,11 @@ Direct Alpine.js implementation bypassing Laravel's slot system:
 - Updated `VegDetails` relationship and controller to use `PosUnit`
 - Ensures data consistency with POS system
 
+**Same Product Listed Twice on the F&V Order** (Fixed 2026-12-05)
+- Issue: `sales_daily_summary` stores the product's name, code and category as they were on each day. The order's totals were grouped by all of them, so a product renamed inside the sales period came back as two rows, each with part of its sales and its own suggested quantity
+- Solution: `OptimizedSalesRepository::getFruitVegOrderTotals()` groups by `product_id` only; the weekly graph query does the same; name and category group come from the live product
+- Rule: never group `sales_daily_summary` by `product_name`, `product_code` or `category_id` when one row per product is wanted. Other `OptimizedSalesRepository` methods (F&V sales dashboard) and the destock review still do
+
 ### Database Maintenance
 ```sql
 -- Clean up old price history (optional)

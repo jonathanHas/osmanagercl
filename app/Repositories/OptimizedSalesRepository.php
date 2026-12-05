@@ -23,6 +23,24 @@ class OptimizedSalesRepository
     }
 
     /**
+     * Units and revenue per F&V product over a period, for the F&V order.
+     *
+     * One row per product_id. The summary stores the product's name, code and category
+     * as they were on each day, so grouping by any of them splits a product that was
+     * renamed inside the period into two rows. Take those from the live product instead.
+     */
+    public function getFruitVegOrderTotals(Carbon $startDate, Carbon $endDate): Collection
+    {
+        return SalesDailySummary::query()
+            ->whereIn('category_id', ['SUB1', 'SUB2', 'SUB3'])
+            ->whereBetween('sale_date', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')])
+            ->selectRaw('product_id, SUM(total_units) as total_units, SUM(total_revenue) as total_revenue')
+            ->groupBy('product_id')
+            ->toBase()
+            ->get();
+    }
+
+    /**
      * Get aggregated ALL STORE sales statistics - instant response
      */
     public function getAllSalesStats(Carbon $startDate, Carbon $endDate): array

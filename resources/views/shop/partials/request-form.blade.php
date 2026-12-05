@@ -143,13 +143,10 @@
         </div>
     </div>
 
-    <div class="shop-field">
-        <label class="shop-field__label" for="customer_phone">Phone &middot; not shown on the public board</label>
-        <input class="shop-input" id="customer_phone" name="customer_phone" type="tel"
-               inputmode="tel" value="{{ old('customer_phone') }}" maxlength="40" autocomplete="off">
-        @error('customer_phone')
-            <span class="shop-pill shop-pill--bad">{{ $message }}</span>
-        @enderror
-    </div>
+    @include('shop.partials.request-contact-fields', [
+        'phone' => old('customer_phone'),
+        'email' => old('customer_email'),
+        'method' => old('contact_method'),
+    ])
 
 </form>

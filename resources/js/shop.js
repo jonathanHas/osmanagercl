@@ -8,6 +8,9 @@
  * Screens under resources/views/shop/ carry no <script>; all behaviour lives in
  * resources/js/shop/*.js and is registered here.
  */
+import christmasFavourites from './shop/christmas-favourites';
+import christmasOrder from './shop/christmas-order';
+import christmasTotals from './shop/christmas-totals';
 import deliveryScan from './shop/delivery-scan';
 import deliverySummary from './shop/delivery-summary';
 import dynamisPricing from './shop/dynamis-pricing';
@@ -52,4 +55,7 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('shopPinPad', pinPad);
     Alpine.data('shopOrderReview', orderReview);
     Alpine.data('shopDynamisPricing', dynamisPricing);
+    Alpine.data('shopChristmasOrder', christmasOrder);
+    Alpine.data('shopChristmasTotals', christmasTotals);
+    Alpine.data('shopChristmasFavourites', christmasFavourites);
 });

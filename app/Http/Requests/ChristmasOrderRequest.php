@@ -1,0 +1,141 @@
+<?php
+
+namespace App\Http\Requests;
+
+use App\Models\CustomerRequest;
+use App\Models\CustomerRequestItem;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
+
+/**
+ * A Christmas order from its form: the customer, when they collect, whether
+ * they have paid, and lines of fruit, veg and cheese each with a quantity and
+ * a unit.
+ */
+class ChristmasOrderRequest extends FormRequest
+{
+    private const ITEM_KEYS = ['id', 'product_code', 'product_name', 'description', 'quantity', 'unit', 'section', 'notes'];
+
+    public function authorize(): bool
+    {
+        // The route group already applies permission:customer-requests.manage.
+        return true;
+    }
+
+    /**
+     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     */
+    public function rules(): array
+    {
+        return [
+            'customer_name' => ['required', 'string', 'max:120'],
+            'customer_phone' => ['nullable', 'required_if:contact_method,whatsapp,text', 'string', 'max:40'],
+            'customer_email' => ['nullable', 'required_if:contact_method,email', 'email', 'max:160'],
+            'contact_method' => ['nullable', Rule::in(CustomerRequest::CONTACT_METHODS)],
+            'wanted_on' => ['required', 'date'],
+            'collection_slot' => ['nullable', 'string', 'max:40'],
+            'payment_status' => ['nullable', Rule::in(array_keys(CustomerRequest::PAYMENT_LABELS))],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'items' => ['required', 'array', 'min:1', 'max:150'],
+            'items.*.id' => ['nullable', 'integer', 'exists:App\Models\CustomerRequestItem,id'],
+            'items.*.product_code' => ['nullable', 'string', 'max:64'],
+            'items.*.product_name' => ['nullable', 'string', 'max:255'],
+            'items.*.description' => ['required_without:items.*.product_code', 'nullable', 'string', 'max:255'],
+            'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:9999'],
+            'items.*.unit' => ['required', Rule::in(CustomerRequestItem::CHRISTMAS_UNITS)],
+            'items.*.section' => ['nullable', Rule::in(array_keys(CustomerRequestItem::SECTION_LABELS))],
+            'items.*.notes' => ['nullable', 'string', 'max:500'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'customer_name.required' => 'A customer name is required.',
+            'customer_phone.required_if' => 'A phone number is needed to contact them by WhatsApp or text.',
+            'customer_email.required_if' => 'An email address is needed to contact them by email.',
+            'customer_email.email' => 'That email address does not look right.',
+            'wanted_on.required' => 'Choose the day they will collect.',
+            'items.required' => 'Put a quantity beside at least one item before saving.',
+            'items.min' => 'Put a quantity beside at least one item before saving.',
+            'items.max' => 'An order cannot have more than 150 lines.',
+            'items.*.description.required_without' => 'Line :position needs a product or description.',
+            'items.*.quantity.required' => 'Line :position needs a quantity.',
+            'items.*.quantity.numeric' => 'Line :position has an invalid quantity.',
+            'items.*.quantity.gt' => 'Line :position must have a quantity greater than 0.',
+            'items.*.quantity.max' => 'Line :position has a quantity that is too large.',
+            'items.*.unit.required' => 'Line :position needs a unit.',
+            'items.*.unit.in' => 'Line :position has an invalid unit.',
+            'items.*.id.exists' => 'Line :position no longer exists. Reload the page and try again.',
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $items = $this->input('items');
+
+        if (is_array($items)) {
+            $this->merge([
+                'items' => collect($items)
+                    ->map(fn ($item) => Arr::only((array) $item, self::ITEM_KEYS))
+                    // "1,5" is how a decimal is typed on most keyboards here.
+                    ->map(fn (array $item) => isset($item['quantity']) && is_string($item['quantity'])
+                        ? ['quantity' => str_replace(',', '.', trim($item['quantity']))] + $item
+                        : $item)
+                    ->values()
+                    ->all(),
+            ]);
+        }
+    }
+
+    /**
+     * On update, every line id must belong to the order being edited.
+     */
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator) {
+            /** @var CustomerRequest|null $order */
+            $order = $this->route('order');
+
+            foreach ((array) $this->input('items', []) as $index => $item) {
+                $id = $item['id'] ?? null;
+                if ($id === null || $id === '') {
+                    continue;
+                }
+
+                if ($order === null || ! $order->items()->whereKey((int) $id)->exists()) {
+                    $validator->errors()->add("items.{$index}.id", 'Line '.($index + 1).' does not belong to this order.');
+                }
+            }
+        });
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function orderPayload(): array
+    {
+        $data = Arr::only($this->validated(), [
+            'customer_name', 'customer_phone', 'customer_email', 'contact_method', 'wanted_on', 'notes',
+        ]);
+
+        // Always present, so clearing the slot on an edit clears it in the order.
+        $data['collection_slot'] = $this->validated('collection_slot');
+        $data['payment_status'] = $this->validated('payment_status') ?: CustomerRequest::PAYMENT_UNPAID;
+
+        return $data;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function itemsPayload(): array
+    {
+        return array_values(array_map(
+            fn (array $item) => $item + ['section' => null],
+            $this->validated()['items'] ?? []
+        ));
+    }
+}
