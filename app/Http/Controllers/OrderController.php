@@ -370,8 +370,14 @@ class OrderController extends Controller
         $onlyInA = $rowsFor($itemsA->diffKeys($itemsB), $orderA);
         $onlyInB = $rowsFor($itemsB->diffKeys($itemsA), $orderB);
 
+        // What each order holds over the other, as the difference builder would
+        // create it. Routing the preview through the same code as the write keeps
+        // the count on the button honest about case rounding.
+        $diffAB = $this->orderService->differenceItemsFor($itemsA, $itemsB);
+        $diffBA = $this->orderService->differenceItemsFor($itemsB, $itemsA);
+
         $inBoth = $itemsA->intersectByKeys($itemsB)
-            ->map(function (OrderItem $a) use ($itemsB, $orderA) {
+            ->map(function (OrderItem $a) use ($itemsB, $orderA, $diffAB) {
                 $b = $itemsB[$a->product_id];
 
                 return $this->compareRow($a, $orderA) + [
@@ -380,6 +386,9 @@ class OrderController extends Controller
                     // snapshotted per session and can drift between the two orders.
                     'delta' => (float) $b->final_quantity - (float) $a->final_quantity,
                     'caseUnitsDiffer' => (int) $a->case_units !== (int) $b->case_units,
+                    // What A orders over B, case-rounded; null where B orders as
+                    // much or more. Pickable on its own from the changed table.
+                    'difference' => $diffAB->get($a->product_id),
                 ];
             })
             ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
@@ -388,12 +397,6 @@ class OrderController extends Controller
         // Products ordered at an identical quantity are noise against the "what
         // changed / what can be dropped" question, so collapse them out of the way.
         [$changed, $unchanged] = $inBoth->partition(fn ($row) => abs($row['delta']) >= 0.001);
-
-        // What each order holds over the other, as the difference builder would
-        // create it. Routing the preview through the same code as the write keeps
-        // the count on the button honest about case rounding.
-        $diffAB = $this->orderService->differenceItemsFor($itemsA, $itemsB);
-        $diffBA = $this->orderService->differenceItemsFor($itemsB, $itemsA);
 
         $summarise = fn ($diff) => [
             'products' => $diff->count(),
@@ -470,8 +473,12 @@ class OrderController extends Controller
             'a' => ['required', 'different:b', 'exists:App\Models\OrderSession,id'],
             'b' => ['required', 'exists:App\Models\OrderSession,id'],
             'order_date' => ['required', 'date'],
-            'items' => ['required', 'array', 'min:1'],
+            // items: lines copied at their ordered quantity. differences: lines
+            // ordered at what they hold over the other order's line.
+            'items' => ['required_without:differences', 'array'],
             'items.*' => ['required', 'integer', 'distinct'],
+            'differences' => ['array'],
+            'differences.*' => ['required', 'integer', 'distinct'],
         ]);
 
         $orderA = OrderSession::findOrFail($validated['a']);
@@ -485,35 +492,61 @@ class OrderController extends Controller
 
         // Only lines of these two orders, and only ordered ones: a session also
         // holds a zero-quantity row for every candidate product.
-        $items = OrderItem::whereIn('id', $validated['items'])
-            ->whereIn('order_session_id', [$orderA->id, $orderB->id])
-            ->where('final_quantity', '>', 0)
-            ->get();
+        $itemIds = $validated['items'] ?? [];
+        $differenceIds = $validated['differences'] ?? [];
 
-        if ($items->count() !== count($validated['items'])) {
+        $orderedLines = fn () => OrderItem::whereIn('order_session_id', [$orderA->id, $orderB->id])
+            ->where('final_quantity', '>', 0);
+
+        $items = $orderedLines()->whereIn('id', $itemIds)->get();
+        $differenceSources = $orderedLines()->whereIn('id', $differenceIds)->get();
+
+        if ($items->count() !== count($itemIds) || $differenceSources->count() !== count($differenceIds)) {
             return back()->with('error', 'Some of the picked lines do not belong to these two orders. Nothing was created.');
         }
 
-        $pickedTwice = $items->groupBy('product_id')->filter(fn ($lines) => $lines->count() > 1);
+        $pickedTwice = $items->concat($differenceSources)->groupBy('product_id')->filter(fn ($lines) => $lines->count() > 1);
 
         if ($pickedTwice->isNotEmpty()) {
-            return back()->with('error', 'A product was picked from both orders. Pick its quantity from one order only.');
+            return back()->with('error', 'A product was picked more than once. Pick its quantity from one order, or the difference, but only one of them.');
         }
+
+        // A difference line is what the picked line holds over the other
+        // order's line for the same product, rounded as the difference card does.
+        $counterparts = $orderedLines()
+            ->whereIn('product_id', $differenceSources->pluck('product_id'))
+            ->get()
+            ->keyBy(fn (OrderItem $item) => $item->order_session_id.'|'.$item->product_id);
+
+        $differenceSpecs = $differenceSources->map(function (OrderItem $source) use ($counterparts, $orderA, $orderB) {
+            $otherId = $source->order_session_id === $orderA->id ? $orderB->id : $orderA->id;
+
+            return $this->orderService->differenceSpec($source, $counterparts->get($otherId.'|'.$source->product_id));
+        });
+
+        if ($differenceSpecs->contains(null)) {
+            return back()->with('error', 'A difference was picked for a product the other order already covers. Nothing was created.');
+        }
+
+        $lineCount = $items->count() + $differenceSpecs->count();
+        $units = (float) $items->sum(fn (OrderItem $item) => (float) $item->final_quantity)
+            + (float) $differenceSpecs->sum('final_quantity');
 
         $fromA = $items->where('order_session_id', $orderA->id)->count();
         $fromB = $items->count() - $fromA;
 
         $notes = sprintf(
-            'Picked from orders #%d and #%d: %d products (%d from #%d, %d from #%d), %s units. '
+            'Picked from orders #%d and #%d: %d products (%d from #%d, %d from #%d, %d as the difference between the two), %s units. '
             .'Regenerating this order would replace the picked lines with fresh suggestions.',
             $orderA->id,
             $orderB->id,
-            $items->count(),
+            $lineCount,
             $fromA,
             $orderA->id,
             $fromB,
             $orderB->id,
-            $this->orderService->formatUnits((float) $items->sum(fn (OrderItem $item) => (float) $item->final_quantity)),
+            $differenceSpecs->count(),
+            $this->orderService->formatUnits($units),
         );
 
         $orderSession = $this->orderService->createOrderFromSelectedItems(
@@ -521,10 +554,11 @@ class OrderController extends Controller
             $orderA,
             Carbon::parse($validated['order_date']),
             $notes,
+            $differenceSpecs->values(),
         );
 
         return redirect()->route('orders.show', $orderSession)
-            ->with('success', "Draft order #{$orderSession->id} created from {$items->count()} lines picked from orders #{$orderA->id} and #{$orderB->id}.");
+            ->with('success', "Draft order #{$orderSession->id} created from {$lineCount} lines picked from orders #{$orderA->id} and #{$orderB->id}.");
     }
 
     /**

@@ -1231,41 +1231,53 @@ class OrderService
     public function differenceItemsFor(Collection $fromItems, Collection $toItems): Collection
     {
         return $fromItems
-            ->map(function (OrderItem $source) use ($toItems) {
-                // The decimal casts hand back strings, so every quantity read
-                // here needs an explicit (float).
-                $covered = (float) ($toItems[$source->product_id]->final_quantity ?? 0);
-                $shortfall = (float) $source->final_quantity - $covered;
-
-                // Same epsilon compare() splits "changed" from "unchanged" on.
-                if ($shortfall < 0.001) {
-                    return null;
-                }
-
-                $caseUnits = max(1, (int) $source->case_units);
-
-                if ($caseUnits > 1) {
-                    // Case products round up to whole cases, as updateOrderItemQuantity()
-                    // does. That can exceed the raw shortfall - a 25-unit gap on a
-                    // 12-pack is 3 cases - which is the honest answer, since part of
-                    // a case cannot be bought.
-                    $finalCases = ceil($shortfall / $caseUnits);
-                    $finalQuantity = $finalCases * $caseUnits;
-                } else {
-                    // Unit products keep the raw shortfall, matching the unit branch
-                    // of updateOrderItemQuantity(), which also stores it unrounded.
-                    $finalQuantity = $shortfall;
-                    $finalCases = $shortfall;
-                }
-
-                return $this->copiedItemSpec($source, $finalQuantity, $finalCases, [
-                    'type' => 'order_difference',
-                    'from_quantity' => (float) $source->final_quantity,
-                    'to_quantity' => $covered,
-                    'raw_shortfall' => $shortfall,
-                ]);
-            })
+            ->map(fn (OrderItem $source) => $this->differenceSpec($source, $toItems[$source->product_id] ?? null))
             ->filter();
+    }
+
+    /**
+     * One line's shortfall against the other order's line for the same product.
+     *
+     * Null when $counterpart already covers $source. The difference card and a
+     * single "order the difference" pick on the comparison page both run
+     * through here, so they round the same way.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function differenceSpec(OrderItem $source, ?OrderItem $counterpart): ?array
+    {
+        // The decimal casts hand back strings, so every quantity read here
+        // needs an explicit (float).
+        $covered = (float) ($counterpart->final_quantity ?? 0);
+        $shortfall = (float) $source->final_quantity - $covered;
+
+        // Same epsilon compare() splits "changed" from "unchanged" on.
+        if ($shortfall < 0.001) {
+            return null;
+        }
+
+        $caseUnits = max(1, (int) $source->case_units);
+
+        if ($caseUnits > 1) {
+            // Case products round up to whole cases, as updateOrderItemQuantity()
+            // does. That can exceed the raw shortfall - a 25-unit gap on a
+            // 12-pack is 3 cases - which is the honest answer, since part of
+            // a case cannot be bought.
+            $finalCases = ceil($shortfall / $caseUnits);
+            $finalQuantity = $finalCases * $caseUnits;
+        } else {
+            // Unit products keep the raw shortfall, matching the unit branch
+            // of updateOrderItemQuantity(), which also stores it unrounded.
+            $finalQuantity = $shortfall;
+            $finalCases = $shortfall;
+        }
+
+        return $this->copiedItemSpec($source, $finalQuantity, $finalCases, [
+            'type' => 'order_difference',
+            'from_quantity' => (float) $source->final_quantity,
+            'to_quantity' => $covered,
+            'raw_shortfall' => $shortfall,
+        ]);
     }
 
     /**
@@ -1371,18 +1383,23 @@ class OrderService
      * Create a draft order from lines picked off the comparison page.
      *
      * $items may mix lines from both compared orders (one product at most once,
-     * checked by the caller). $template lends its coverage and sales-history
-     * settings, as the source order does for a difference.
+     * checked by the caller) and are copied at their ordered quantity.
+     * $differenceSpecs are lines picked as "the difference between the two
+     * orders", already built by differenceSpec(). $template lends its coverage
+     * and sales-history settings, as the source order does for a difference.
      *
      * @param  Collection<int, OrderItem>  $items
+     * @param  Collection<int, array<string, mixed>>|null  $differenceSpecs
      */
-    public function createOrderFromSelectedItems(Collection $items, OrderSession $template, Carbon $orderDate, string $notes): OrderSession
+    public function createOrderFromSelectedItems(Collection $items, OrderSession $template, Carbon $orderDate, string $notes, ?Collection $differenceSpecs = null): OrderSession
     {
-        if ($items->isEmpty()) {
+        $specs = $this->selectedItemSpecs($items)->concat($differenceSpecs ?? []);
+
+        if ($specs->isEmpty()) {
             throw new \InvalidArgumentException('No lines were selected.');
         }
 
-        return $this->createOrderFromSpecs($template, $orderDate, $this->selectedItemSpecs($items), $notes);
+        return $this->createOrderFromSpecs($template, $orderDate, $specs, $notes);
     }
 
     /**

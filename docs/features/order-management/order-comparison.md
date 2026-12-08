@@ -1,6 +1,6 @@
 # Order Comparison & Difference Orders
 
-**Status:** ✅ Implemented (comparison July 2026, difference orders September 2026, picked lines December 2026)
+**Status:** ✅ Implemented (comparison July 2026, difference orders September 2026, picked lines and picked differences December 2026)
 **Module:** Order Management
 **Related Files:** `OrderController::compare()` / `storeDifference()` / `storeSelection()`, `OrderService::differenceItems()` / `selectedItemSpecs()`, `resources/views/orders/compare.blade.php`
 
@@ -88,10 +88,16 @@ suppliers). Ticking lines shows a sticky bar at the foot of the page:
 - **Only in A / Only in B** have a header checkbox that picks every line in the panel.
 - **In both, quantity changed** shows a checkbox beside each of the two quantities: tick the one
   you want. Ticking a product in one order unticks it in the other, so a product is never ordered twice.
+- Where Order A orders **more** than Order B, the Change column offers a third choice,
+  **Order the difference** (e.g. 6 in A, 4 in B: 2 units). It is exclusive with the row's two
+  quantities, and the column header has *Order all n where A is more*. This is for a normal order
+  (B) already placed and a larger Christmas order (A): pick the new products from *Only in Order A*
+  and the top-up on the products both hold, into one draft. Rows where B orders more offer no
+  difference; swap which order is A to get the other direction.
 - **Identical in both orders** picks the line (both orders hold the same quantity).
 
-Submitting creates a draft containing exactly the ticked lines at their ordered quantities and
-redirects to it. The delivery date defaults to Order A's.
+Submitting creates a draft containing exactly the ticked lines at their ordered quantities
+(differences at the case-rounded gap, as the difference card rounds them) and redirects to it. The delivery date defaults to Order A's.
 
 ### Christmas sales (opt-in)
 
@@ -209,6 +215,14 @@ that the difference builder uses, so the inherited fields below apply to both ki
 Provenance per row is `derived_from: {type: "order_selection", order_session_id, order_item_id}`.
 Order A lends the session its `coverage_days` and `sales_history_weeks`; the `notes` string records
 how many lines came from each order.
+
+**Differences as picks.** The form also posts `differences[]`: order_item ids whose line is ordered
+at what it holds over the other order's line for the same product. Each goes through
+`OrderService::differenceSpec()`, the per-line half of `differenceItemsFor()`, so the rounding and
+the `order_difference` provenance are identical to the difference card's. `items` is
+`required_without:differences`. A product in both lists, or a difference the other order already
+covers, is refused. The page only offers A over B (`compare()` puts the spec on each changed row
+as `difference`; the Alpine key is `d<Order A item id>`), but the server accepts either direction.
 
 Both builders create the session through one private `createOrderFromSpecs()`.
 
@@ -338,7 +352,7 @@ ordered.
 |---|---|
 | `tests/Unit/OrderDifferenceTest.php` | The arithmetic, against unsaved models — no database, no POS scaffolding. Full-quantity carryover, shortfall, equal/greater coverage, the epsilon, case rounding, the deliberate overshoot, disagreeing case sizes, missing case size, unadjusted/unapproved flags, context provenance. |
 | `tests/Feature/OrderDifferenceCreationTest.php` | The HTTP round-trip: field mapping, re-anchored coverage, zero-quantity rows ignored on both sides, and all four guards. |
-| `tests/Feature/OrderSelectionCreationTest.php` | Picked lines: quantities copied from whichever order each line came from, provenance, and the guards (foreign line, zero-quantity row, product picked twice, different suppliers, empty pick, guest). |
+| `tests/Feature/OrderSelectionCreationTest.php` | Picked lines: quantities copied from whichever order each line came from, provenance, lines picked as the difference (unit and case-rounded, alone or mixed with copied lines), and the guards (foreign line, zero-quantity row, product picked twice or as both line and difference, difference already covered, different suppliers, empty pick, guest). |
 | `tests/Feature/OrderChristmasSalesTest.php` | Christmas sales: which two years count on either side of 26 December, window-edge days summed per product per year, products off the order and empty results, guests. |
 
 The unit test runs against unsaved models deliberately rather than merely for convenience: the
@@ -359,6 +373,8 @@ The feature test does **not** follow the redirect — rendering `orders.show` wo
 
 ## Changelog
 
+- **2026-12-08** — *Order the difference* on changed rows where Order A orders more, pickable
+  alongside lines from either order, with a pick-all in the column header.
 - **2026-12-02** — Pick lines from both orders: checkboxes on every row, A-or-B choice on changed
   rows, sticky bar creating a draft from the picked lines. Sparkline peaks no longer clipped
   (canvas padding, monotone curve) and the hover tooltip moved out of the canvas. Opt-in

@@ -5,6 +5,7 @@
 {{-- $diffAB, $diffBA (array{products, units, value} - each order's shortfall against the other) --}}
 {{-- Every row carries a checkbox: ticked lines from either order become a new draft via the --}}
 {{-- sticky bar at the foot (storeSelection). Hidden when the suppliers differ. --}}
+{{-- A changed row where A orders more also offers "the difference" (A - B, case-rounded) as a pick. --}}
 @php
     $num = fn ($v) => rtrim(rtrim(number_format((float) $v, 3, '.', ''), '0'), '.');
 
@@ -39,6 +40,28 @@
         ->merge($changed->map(fn ($row) => $row['b']))
         ->merge($unchanged->map(fn ($row) => $row['a']))
         ->mapWithKeys(fn ($item) => [(string) $item->id => $pickLine($item)]);
+
+    // "The difference" on a changed row is a pick of its own, keyed d<Order A line id>:
+    // what A orders over B, as the difference card would round it. Same product key,
+    // so it unticks A's and B's own quantity for that product and vice versa.
+    $differenceRows = $changed->filter(fn ($row) => $row['difference'] !== null);
+    $differenceIds = $differenceRows->map(fn ($row) => 'd'.$row['a']->id)->values();
+    // union(), not merge(): merge() would renumber the numeric order_item ids.
+    $pickLines = $pickLines->union($differenceRows->mapWithKeys(fn ($row) => ['d'.$row['a']->id => [
+        'p' => $row['a']->product_id,
+        'o' => null,
+        'd' => true,
+        'u' => (float) $row['difference']['final_quantity'],
+        'v' => (float) $row['difference']['total_cost'],
+    ]]));
+
+    $differenceLabel = function ($row) use ($num) {
+        $qty = $num($row['difference']['final_quantity']);
+
+        return $row['a']->isOrderedByCases()
+            ? $num($row['difference']['final_cases']).' cases ('.$qty.' units)'
+            : $qty.' units';
+    };
 
     $checkboxClass = 'h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500';
 @endphp
@@ -310,7 +333,7 @@
                             <h3 class="text-sm font-semibold text-gray-900">In both, quantity changed</h3>
                             <p class="text-xs text-gray-600">
                                 Change from Order A to Order B
-                                @if($canPick) &mdash; tick the quantity you want, from A or from B @endif
+                                @if($canPick) &mdash; tick the quantity you want, from A or from B, or just the difference where A orders more @endif
                             </p>
                         </div>
                         <span class="inline-flex rounded-full bg-gray-200 px-2 py-1 text-xs font-semibold text-gray-800">
@@ -332,7 +355,19 @@
                                     <th class="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500">Stock</th>
                                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Order A</th>
                                     <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Order B</th>
-                                    <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Change</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
+                                        Change
+                                        @if($canPick && $differenceIds->isNotEmpty())
+                                            <label class="mt-1 flex cursor-pointer items-center gap-2 normal-case tracking-normal text-gray-600">
+                                                <input type="checkbox"
+                                                       class="{{ $checkboxClass }}"
+                                                       title="Pick every difference where Order A orders more"
+                                                       :checked="allPicked(@js($differenceIds))"
+                                                       @change="$event.target.checked ? pickMany(@js($differenceIds)) : unpickMany(@js($differenceIds))">
+                                                <span>Order all {{ $differenceIds->count() }} where A is more</span>
+                                            </label>
+                                        @endif
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-200 bg-white">
@@ -366,10 +401,20 @@
                                                 @endif
                                             </td>
                                         @endforeach
-                                        <td class="whitespace-nowrap px-6 py-3">
+                                        <td class="whitespace-nowrap px-6 py-3"
+                                            @if($row['difference']) :class="picked('d{{ $row['a']->id }}') && 'bg-indigo-50'" @endif>
                                             <span class="text-sm font-semibold {{ $delta > 0 ? 'text-green-600' : 'text-orange-600' }}">
                                                 {{ $delta > 0 ? '↑' : '↓' }} {{ $deltaText }} units
                                             </span>
+                                            @if($canPick && $row['difference'])
+                                                <label class="mt-1 flex cursor-pointer items-center gap-2 text-sm text-gray-700">
+                                                    <input type="checkbox"
+                                                           class="{{ $checkboxClass }}"
+                                                           :checked="picked('d{{ $row['a']->id }}')"
+                                                           @change="toggle('d{{ $row['a']->id }}')">
+                                                    <span>Order the difference: {{ $differenceLabel($row) }}</span>
+                                                </label>
+                                            @endif
                                             @if($row['caseUnitsDiffer'])
                                                 <div class="text-xs text-amber-700">
                                                     Case size changed ({{ (int) $row['a']->case_units }} &rarr; {{ (int) $row['b']->case_units }} units/case)
@@ -445,7 +490,9 @@
                     <input type="hidden" name="a" value="{{ $orderA->id }}">
                     <input type="hidden" name="b" value="{{ $orderB->id }}">
                     <template x-for="id in selected" :key="id">
-                        <input type="hidden" name="items[]" :value="id">
+                        <input type="hidden"
+                               :name="isDifference(id) ? 'differences[]' : 'items[]'"
+                               :value="isDifference(id) ? id.slice(1) : id">
                     </template>
 
                     <div class="text-sm text-gray-700">
@@ -457,8 +504,9 @@
                         </span>
                         <span class="block text-xs text-gray-500">
                             <span x-text="totals.fromA"></span> from order #{{ $orderA->id }},
-                            <span x-text="totals.fromB"></span> from order #{{ $orderB->id }}.
-                            Each line keeps the quantity of the order it was picked from.
+                            <span x-text="totals.fromB"></span> from order #{{ $orderB->id }}<template x-if="totals.differences > 0"><span>,
+                            <span x-text="totals.differences"></span> as the difference (A &minus; B)</span></template>.
+                            Each line keeps the quantity of the order it was picked from; a difference is rounded up to whole cases.
                         </span>
                     </div>
 
@@ -491,6 +539,7 @@
     <script>
         document.addEventListener('alpine:init', () => {
             // lines: { orderItemId: { p: productId, o: orderSessionId, u: units, v: value } }
+            // plus { 'd' + Order A's orderItemId: { p, o: null, d: true, u, v } } for "the difference".
             Alpine.data('compareSelection', (lines, orders) => ({
                 selected: [],
 
@@ -498,7 +547,12 @@
                     return this.selected.includes(String(id));
                 },
 
-                // One product at most once: ticking it in one order unticks it in the other.
+                isDifference(id) {
+                    return lines[id]?.d === true;
+                },
+
+                // One product at most once: ticking its quantity in one order, or
+                // the difference, unticks whatever else was ticked for it.
                 toggle(id) {
                     id = String(id);
                     if (this.picked(id)) {
@@ -529,8 +583,9 @@
                         t.value += line.v;
                         if (line.o === orders.a) t.fromA++;
                         if (line.o === orders.b) t.fromB++;
+                        if (line.d) t.differences++;
                         return t;
-                    }, { units: 0, value: 0, fromA: 0, fromB: 0 });
+                    }, { units: 0, value: 0, fromA: 0, fromB: 0, differences: 0 });
                 },
 
                 units(n) {

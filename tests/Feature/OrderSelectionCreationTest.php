@@ -122,6 +122,68 @@ class OrderSelectionCreationTest extends TestCase
         $this->assertSame($b->id, $copied->context_data['derived_from']['order_session_id']);
     }
 
+    public function test_a_line_can_be_picked_as_the_difference_between_the_two_orders(): void
+    {
+        // A is the larger order: P1 6 vs 4 (units), P2 60 vs 35 (12-packs), P3 only in A.
+        $a = $this->orderSession('5', [['P1', 6, 1], ['P2', 60, 12], ['P3', 5, 1]]);
+        $b = $this->orderSession('5', [['P1', 4, 1], ['P2', 35, 12]]);
+
+        $response = $this->postSelection($a, $b, [$this->line($a, 'P3')->id], [
+            'differences' => [$this->line($a, 'P1')->id, $this->line($a, 'P2')->id],
+        ]);
+
+        $new = OrderSession::latest('id')->first();
+
+        $response->assertRedirect(route('orders.show', $new));
+        $this->assertSame(3, $new->total_items);
+        $this->assertStringContainsString('2 as the difference', $new->notes);
+
+        $this->assertDatabaseHas('order_items', ['order_session_id' => $new->id, 'product_id' => 'P3', 'final_quantity' => 5.000]);
+        $this->assertDatabaseHas('order_items', ['order_session_id' => $new->id, 'product_id' => 'P1', 'final_quantity' => 2.000]);
+        // A 25-unit gap on a 12-pack rounds up to 3 cases, as the difference card does.
+        $this->assertDatabaseHas('order_items', ['order_session_id' => $new->id, 'product_id' => 'P2', 'final_quantity' => 36.000, 'final_cases' => 3.000]);
+
+        $difference = $new->items()->where('product_id', 'P1')->first();
+        $this->assertSame('order_difference', $difference->context_data['derived_from']['type']);
+        $this->assertEquals(2.0, $difference->context_data['derived_from']['raw_shortfall']);
+    }
+
+    public function test_differences_alone_make_an_order(): void
+    {
+        $a = $this->orderSession('5', [['P1', 6, 1]]);
+        $b = $this->orderSession('5', [['P1', 4, 1]]);
+
+        $this->postSelection($a, $b, [], ['differences' => [$this->line($a, 'P1')->id]])
+            ->assertSessionHasNoErrors();
+
+        $new = OrderSession::latest('id')->first();
+        $this->assertDatabaseHas('order_items', ['order_session_id' => $new->id, 'product_id' => 'P1', 'final_quantity' => 2.000]);
+    }
+
+    public function test_a_difference_the_other_order_already_covers_is_refused(): void
+    {
+        $a = $this->orderSession('5', [['P1', 4, 1]]);
+        $b = $this->orderSession('5', [['P1', 6, 1]]);
+
+        $response = $this->postSelection($a, $b, [], ['differences' => [$this->line($a, 'P1')->id]]);
+
+        $response->assertSessionHas('error');
+        $this->assertSame(2, OrderSession::count());
+    }
+
+    public function test_a_product_picked_as_a_line_and_as_a_difference_is_refused(): void
+    {
+        $a = $this->orderSession('5', [['P1', 6, 1]]);
+        $b = $this->orderSession('5', [['P1', 4, 1]]);
+
+        $response = $this->postSelection($a, $b, [$this->line($b, 'P1')->id], [
+            'differences' => [$this->line($a, 'P1')->id],
+        ]);
+
+        $response->assertSessionHas('error');
+        $this->assertSame(2, OrderSession::count());
+    }
+
     public function test_it_refuses_lines_that_belong_to_another_order(): void
     {
         $a = $this->orderSession('5', [['P1', 12, 1]]);

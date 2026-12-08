@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **📋 Compare Orders: order the difference on a product in both orders** (2026-12-08)
+  - In *In both, quantity changed*, a row where Order A orders more than Order B now has an **Order the difference** tick box (6 in A and 4 in B gives 2 units, rounded up to whole cases), and the column header has *Order all n where A is more*. Differences go into the same draft as lines picked from *Only in Order A* or anywhere else on the page: a normal order plus the top-up for Christmas in one go. See `docs/features/order-management/order-comparison.md`.
 - **🎄 Christmas orders: fruit, veg and cheese** (2026-12-05)
   - New section under Customer requests (`/customer-requests/christmas`, button on the requests board): take an order on a form that lists the favourites and everything on the till screen for Veg, Fruit and Cheese with a quantity box and a unit (each, kg, bag, bunch, € worth) beside each. Search finds anything else in the shop, and an item can be added as typed to be matched later.
   - **Totals** adds up every open order per item and per unit ("3 kg + 6 bags"), for all days or one collection day, with who each amount is for; typed items wait under **To match**. **Orders** lists them by collection day and slot with payment and Packed / Collected; each order has a printable packing sheet.
