@@ -85,7 +85,7 @@
                 <div class="shop-list">
                     @foreach ($sections[$key] as $item)
                         @php($gone = in_array($item->status, [Line::STATUS_CANCELLED, Line::STATUS_NOT_AVAILABLE], true))
-                        <div class="shop-row {{ $gone ? 'is-off' : '' }}">
+                        <div class="shop-row shop-xmas-pack {{ $gone ? 'is-off' : '' }}">
                             <span class="shop-xmas-tick {{ in_array($item->status, [Line::STATUS_PUT_ASIDE, Line::STATUS_COLLECTED], true) ? 'is-done' : '' }}">
                                 <x-shop.icon name="check" size="sm" />
                             </span>

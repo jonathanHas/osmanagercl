@@ -103,11 +103,13 @@
         <div class="shop-actions">
             <a class="shop-btn shop-btn--secondary shop-btn--lg" href="{{ route('customer-requests.christmas.hampers.create') }}">
                 <x-shop.icon name="gift" />
-                New hamper order
+                <span class="shop-xmas-wide">New hamper order</span>
+                <span class="shop-xmas-narrow">Hamper</span>
             </a>
             <a class="shop-btn shop-btn--primary shop-btn--lg" href="{{ route('customer-requests.christmas.create') }}">
                 <x-shop.icon name="plus" />
-                New fruit, veg &amp; cheese order
+                <span class="shop-xmas-wide">New fruit, veg &amp; cheese order</span>
+                <span class="shop-xmas-narrow">Fruit &amp; veg</span>
             </a>
         </div>
     </main>

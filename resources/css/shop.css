@@ -857,6 +857,7 @@ textarea.shop-input { min-height: 112px; padding: 14px 20px; border-radius: var(
 .shop .shop-seg__opt > .shop-pill { min-height: 24px; padding: 0 8px; }
 /* Hamper orders: the customer's own words, the photo, and the gallery of them. */
 .shop .shop-xmas-note { display: flex; flex-direction: column; gap: 4px; padding: var(--shop-space-3) var(--shop-space-4); border-radius: var(--shop-radius-md); background: var(--shop-warn-soft); color: var(--shop-ink); font-size: var(--shop-fs-md); font-weight: var(--shop-fw-medium); white-space: pre-line; }
+.shop .shop-xmas-narrow { display: none; }
 .shop .shop-xmas-over { color: var(--shop-bad-ink); }
 .shop .shop-xmas-photo { display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: var(--shop-radius-md); background: var(--shop-surface-2); }
 .shop .shop-xmas-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--shop-space-4); }
@@ -885,6 +886,13 @@ textarea.shop-input { min-height: 112px; padding: 14px 20px; border-radius: var(
 /* Phones: the name needs the room, so the quantity box and unit shrink. */
 @media (max-width: 599px) {
   .shop .shop-xmas-row { padding: var(--shop-space-2); }
+  /* The two New buttons share a phone's width: short labels. */
+  .shop .shop-xmas-wide { display: none; }
+  .shop .shop-xmas-narrow { display: inline; }
+  /* Packing sheet: the name keeps the first line; quantity and Packed drop to a second. */
+  .shop .shop-xmas-pack { flex-wrap: wrap; }
+  .shop .shop-xmas-pack > .shop-row__main { flex: 1 1 calc(100% - 120px); }
+  .shop .shop-xmas-pack > .shop-row__aside { margin-left: auto; }
   .shop .shop-xmas-row > .shop-thumb, .shop .shop-xmas-row > .shop-row__lead { width: 40px; height: 40px; }
   .shop .shop-xmas-row > .shop-row__lead > .shop-ico { width: 20px; height: 20px; }
   .shop .shop-xmas-row .shop-row__title { font-size: var(--shop-fs-sm); overflow-wrap: break-word; }
