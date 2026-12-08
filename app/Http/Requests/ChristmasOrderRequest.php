@@ -38,14 +38,24 @@ class ChristmasOrderRequest extends FormRequest
             'collection_slot' => ['nullable', 'string', 'max:40'],
             'payment_status' => ['nullable', Rule::in(array_keys(CustomerRequest::PAYMENT_LABELS))],
             'notes' => ['nullable', 'string', 'max:2000'],
-            'items' => ['required', 'array', 'min:1', 'max:150'],
+            // A hamper order: how many, and what each should come to.
+            'hamper_count' => [$this->isHamper() ? 'required' : 'nullable', 'integer', 'min:1', 'max:500'],
+            'hamper_budget' => ['nullable', 'numeric', 'min:0', 'max:9999'],
+            // A hamper can be ordered on its description alone; any other order needs a line.
+            'items' => $this->isHamper() ? ['nullable', 'array', 'max:150'] : ['required', 'array', 'min:1', 'max:150'],
             'items.*.id' => ['nullable', 'integer', 'exists:App\Models\CustomerRequestItem,id'],
             'items.*.product_code' => ['nullable', 'string', 'max:64'],
             'items.*.product_name' => ['nullable', 'string', 'max:255'],
             'items.*.description' => ['required_without:items.*.product_code', 'nullable', 'string', 'max:255'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:9999'],
             'items.*.unit' => ['required', Rule::in(CustomerRequestItem::CHRISTMAS_UNITS)],
-            'items.*.section' => ['nullable', Rule::in(array_keys(CustomerRequestItem::SECTION_LABELS))],
+            // Not `hamper`: that line is the service's own.
+            'items.*.section' => ['nullable', Rule::in([
+                CustomerRequestItem::SECTION_VEG,
+                CustomerRequestItem::SECTION_FRUIT,
+                CustomerRequestItem::SECTION_CHEESE,
+                CustomerRequestItem::SECTION_OTHER,
+            ])],
             'items.*.notes' => ['nullable', 'string', 'max:500'],
         ];
     }
@@ -58,6 +68,9 @@ class ChristmasOrderRequest extends FormRequest
             'customer_email.required_if' => 'An email address is needed to contact them by email.',
             'customer_email.email' => 'That email address does not look right.',
             'wanted_on.required' => 'Choose the day they will collect.',
+            'hamper_count.required' => 'Say how many hampers.',
+            'hamper_count.min' => 'Say how many hampers.',
+            'hamper_budget.numeric' => 'The budget should be an amount in euro.',
             'items.required' => 'Put a quantity beside at least one item before saving.',
             'items.min' => 'Put a quantity beside at least one item before saving.',
             'items.max' => 'An order cannot have more than 150 lines.',
@@ -72,8 +85,18 @@ class ChristmasOrderRequest extends FormRequest
         ];
     }
 
+    /** Posted from the hamper form, or an edit of an order that is already one. */
+    public function isHamper(): bool
+    {
+        return $this->boolean('hamper') || (bool) $this->route('order')?->isHamperOrder();
+    }
+
     protected function prepareForValidation(): void
     {
+        if (is_string($this->input('hamper_budget'))) {
+            $this->merge(['hamper_budget' => str_replace(['€', ','], ['', '.'], trim($this->input('hamper_budget')))]);
+        }
+
         $items = $this->input('items');
 
         if (is_array($items)) {
@@ -124,6 +147,11 @@ class ChristmasOrderRequest extends FormRequest
         // Always present, so clearing the slot on an edit clears it in the order.
         $data['collection_slot'] = $this->validated('collection_slot');
         $data['payment_status'] = $this->validated('payment_status') ?: CustomerRequest::PAYMENT_UNPAID;
+
+        if ($this->isHamper()) {
+            $data['hamper_count'] = (int) $this->validated('hamper_count');
+            $data['hamper_budget'] = $this->validated('hamper_budget');
+        }
 
         return $data;
     }

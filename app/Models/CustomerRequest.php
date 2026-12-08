@@ -85,6 +85,9 @@ class CustomerRequest extends Model
         'wanted_on',
         'collection_slot',
         'payment_status',
+        'hamper_count',
+        'hamper_budget',
+        'hamper_photo_path',
         'notes',
         'closed_at',
         'created_by',
@@ -96,6 +99,8 @@ class CustomerRequest extends Model
     {
         return [
             'wanted_on' => 'date',
+            'hamper_count' => 'integer',
+            'hamper_budget' => 'decimal:2',
             'closed_at' => 'datetime',
         ];
     }
@@ -162,6 +167,38 @@ class CustomerRequest extends Model
     public function isChristmas(): bool
     {
         return $this->type === self::TYPE_CHRISTMAS;
+    }
+
+    /** A Christmas order for hampers, as opposed to fruit, veg and cheese. */
+    public function isHamperOrder(): bool
+    {
+        return $this->isChristmas() && $this->hamper_count !== null;
+    }
+
+    /** "3 hampers · €60 each", or just the count when no budget was given. */
+    public function hamperLabel(): string
+    {
+        $label = $this->hamper_count.' '.($this->hamper_count === 1 ? 'hamper' : 'hampers');
+
+        if ($this->hamper_budget !== null) {
+            $label .= ' · €'.CustomerRequestItem::formatQuantity($this->hamper_budget).($this->hamper_count === 1 ? '' : ' each');
+        }
+
+        return $label;
+    }
+
+    /**
+     * What one hamper's contents come to at the prices taken with the order;
+     * null when no line has a price.
+     */
+    public function hamperContentsValue(): ?float
+    {
+        $values = $this->items
+            ->reject(fn (CustomerRequestItem $item) => $item->section === CustomerRequestItem::SECTION_HAMPER)
+            ->map(fn (CustomerRequestItem $item) => $item->lineValue())
+            ->filter(fn (?float $value) => $value !== null);
+
+        return $values->isEmpty() ? null : round($values->sum(), 2);
     }
 
     public function isPaid(): bool

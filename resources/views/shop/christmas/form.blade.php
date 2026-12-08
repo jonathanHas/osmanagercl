@@ -11,11 +11,25 @@
     $slotChoice = in_array($slot, ['', ...CustomerRequest::COLLECTION_SLOTS], true) ? $slot : 'time';
     $payment = (string) ($value('payment_status') ?: CustomerRequest::PAYMENT_UNPAID);
 
-    $sections = array_intersect_key(Line::SECTION_LABELS, array_flip(ChristmasOrderService::FORM_SECTIONS));
+    $hamper = $hamper ?? false;
+
+    // The hamper form lists cheese; everything else in a hamper comes from the search.
+    $sections = $hamper
+        ? [Line::SECTION_CHEESE => 'Cheese', Line::SECTION_OTHER => 'Other products']
+        : array_intersect_key(Line::SECTION_LABELS, array_flip(ChristmasOrderService::FORM_SECTIONS));
+    $categorySections = $hamper
+        ? array_filter(ChristmasOrderService::CATEGORY_SECTIONS, fn ($section) => $section === Line::SECTION_CHEESE)
+        : ChristmasOrderService::CATEGORY_SECTIONS;
+    $options = $hamper ? [
+        'hamper' => true,
+        'count' => $value('hamper_count', 1) ?: 1,
+        'budget' => $value('hamper_budget') === null ? '' : Line::formatQuantity($value('hamper_budget')),
+    ] : [];
+    $noun = $hamper ? 'hamper order' : 'Christmas order';
     $back = $order ? route('customer-requests.christmas.show', $order) : route('customer-requests.christmas.index');
 @endphp
 
-<x-shop-layout :title="$order ? 'Edit Christmas order' : 'New Christmas order'" :back="$back">
+<x-shop-layout :title="($order ? 'Edit ' : 'New ').$noun" :back="$back">
     <main class="shop-page">
         @if ($errors->any())
             <section class="shop-card shop-card--flat">
@@ -31,12 +45,15 @@
 
         <form method="POST" class="shop-stack"
               action="{{ $order ? route('customer-requests.christmas.update', $order) : route('customer-requests.christmas.store') }}"
-              x-data="shopChristmasOrder(@js($catalogue), @js($seedLines), @js(ChristmasOrderService::CATEGORY_SECTIONS), @js(Line::SECTION_LABELS))"
+              x-data="shopChristmasOrder(@js($catalogue), @js($seedLines), @js($categorySections), @js(Line::SECTION_LABELS), @js($options))"
               data-search-url="{{ route('api.products.search') }}"
               @submit="submitGuard($event)">
             @csrf
             @if ($order)
                 @method('PUT')
+            @endif
+            @if ($hamper)
+                <input type="hidden" name="hamper" value="1">
             @endif
 
             <section class="shop-card">
@@ -92,16 +109,43 @@
                     </div>
                 </div>
 
-                <div class="shop-field">
-                    <label class="shop-field__label" for="notes">Notes</label>
-                    <textarea class="shop-input" id="notes" name="notes" rows="2" maxlength="2000">{{ $value('notes') }}</textarea>
-                </div>
+                @unless ($hamper)
+                    <div class="shop-field">
+                        <label class="shop-field__label" for="notes">Notes</label>
+                        <textarea class="shop-input" id="notes" name="notes" rows="2" maxlength="2000">{{ $value('notes') }}</textarea>
+                    </div>
+                @endunless
             </section>
+
+            @if ($hamper)
+                <section class="shop-card">
+                    <h2 class="shop-subtitle">Hampers</h2>
+
+                    <div class="shop-xmas-fields">
+                        <div class="shop-field">
+                            <label class="shop-field__label" for="hamper_count">How many</label>
+                            <input class="shop-input" id="hamper_count" name="hamper_count" type="text" inputmode="numeric"
+                                   x-model="hamperCount" required autocomplete="off" @keydown.enter.prevent>
+                        </div>
+                        <div class="shop-field">
+                            <label class="shop-field__label" for="hamper_budget">Budget for each, in euro</label>
+                            <input class="shop-input" id="hamper_budget" name="hamper_budget" type="text" inputmode="decimal"
+                                   x-model="budget" placeholder="e.g. 60" autocomplete="off" @keydown.enter.prevent>
+                        </div>
+                    </div>
+
+                    <div class="shop-field">
+                        <label class="shop-field__label" for="notes">What the customer wants</label>
+                        <textarea class="shop-input" id="notes" name="notes" rows="4" maxlength="2000"
+                                  placeholder="e.g. mainly Mossfield cheese, crackers, beetroot chutney; same as last year; do not wrap until she comes in">{{ $value('notes') }}</textarea>
+                    </div>
+                </section>
+            @endif
 
             <div class="shop-xmas">
                 <section class="shop-card">
                     <div class="shop-between">
-                        <h2 class="shop-subtitle">Items</h2>
+                        <h2 class="shop-subtitle">{{ $hamper ? 'In each hamper' : 'Items' }}</h2>
                         <div class="shop-seg" role="group" aria-label="Section">
                             @foreach ($sections as $key => $label)
                                 <button class="shop-seg__opt" type="button"
@@ -111,12 +155,14 @@
                                     <span class="shop-pill shop-pill--ok" x-show="count('{{ $key }}')" x-cloak x-text="count('{{ $key }}')"></span>
                                 </button>
                             @endforeach
-                            <button class="shop-seg__opt" type="button" x-show="hasOther" x-cloak
-                                    :aria-pressed="(! filtering && tab === 'other').toString()"
-                                    @click="tab = 'other'; query = ''; onType()">
-                                Other
-                                <span class="shop-pill shop-pill--ok" x-show="count('other')" x-text="count('other')"></span>
-                            </button>
+                            @unless ($hamper)
+                                <button class="shop-seg__opt" type="button" x-show="hasOther" x-cloak
+                                        :aria-pressed="(! filtering && tab === 'other').toString()"
+                                        @click="tab = 'other'; query = ''; onType()">
+                                    Other
+                                    <span class="shop-pill shop-pill--ok" x-show="count('other')" x-text="count('other')"></span>
+                                </button>
+                            @endunless
                         </div>
                     </div>
 
@@ -124,9 +170,13 @@
                         <x-shop.icon name="search" />
                         <input class="shop-input" type="search" x-model="query"
                                @input.debounce.250ms="onType()" @keydown.enter.prevent="onEnter()"
-                               placeholder="Find an item, or scan a barcode" autocomplete="off" enterkeyhint="search"
-                               aria-label="Find an item in veg, fruit and cheese">
+                               placeholder="{{ $hamper ? 'Find a cheese or any product, or scan a barcode' : 'Find an item, or scan a barcode' }}" autocomplete="off" enterkeyhint="search"
+                               aria-label="{{ $hamper ? 'Find a cheese or any product in the shop' : 'Find an item in veg, fruit and cheese' }}">
                     </div>
+
+                    @if ($hamper)
+                        <p class="shop-meta" x-show="! filtering && tab === 'other' && ! visible.length" x-cloak>Search above to add crackers, chutney, chocolate or anything else in the shop.</p>
+                    @endif
 
                     <div class="shop-list" x-show="visible.length" x-cloak>
                         <template x-for="row in visible" :key="row.key">
@@ -165,6 +215,9 @@
                                             <span class="shop-row__title" x-text="p.name"></span>
                                             <span class="shop-row__meta shop-code" x-text="p.code"></span>
                                         </div>
+                                        @if ($hamper)
+                                            <span class="shop-row__qty" x-show="p.price_with_vat" x-text="money(p.price_with_vat ?? 0)"></span>
+                                        @endif
                                         <x-shop.icon name="plus" />
                                     </button>
                                 </template>
@@ -185,8 +238,28 @@
                 </section>
 
                 <section class="shop-card shop-xmas__order">
-                    <h2 class="shop-group-title">On this order <small x-text="lines.length"></small></h2>
-                    <p class="shop-meta" x-show="! lines.length">Type a quantity beside an item to add it.</p>
+                    <h2 class="shop-group-title">{{ $hamper ? 'In each hamper' : 'On this order' }} <small x-text="lines.length"></small></h2>
+                    @if ($hamper)
+                        <div class="shop-ledger" x-show="lines.length || budgetValue" x-cloak>
+                            <div class="shop-ledger__line"><span>Contents of one hamper</span><span x-text="money(contentsValue)"></span></div>
+                            <div class="shop-ledger__line" x-show="budgetValue"><span>Budget</span><span x-text="money(budgetValue)"></span></div>
+                            <div class="shop-ledger__line is-total" x-show="budgetValue" :class="budgetLeft < 0 && 'shop-xmas-over'">
+                                <span x-text="budgetLeft < 0 ? 'Over budget by' : 'Left to fill'"></span>
+                                <span x-text="money(Math.abs(budgetLeft))"></span>
+                            </div>
+                            <div class="shop-ledger__line" x-show="hamperCountValue > 1">
+                                <span x-text="`${hamperCountValue} hampers`"></span>
+                                <span x-text="money((budgetValue || contentsValue) * hamperCountValue)"></span>
+                            </div>
+                        </div>
+                        <p class="shop-notice" x-show="unpriced" x-cloak>
+                            <x-shop.icon name="info" size="sm" />
+                            <span x-text="unpriced === 1 ? '1 line has no till price, so it is not in the total.' : `${unpriced} lines have no till price, so they are not in the total.`"></span>
+                        </p>
+                        <p class="shop-meta" x-show="! lines.length">Type a weight beside a cheese, or search for a product, to add it. A note on its own is enough to save the order.</p>
+                    @else
+                            <p class="shop-meta" x-show="! lines.length">Type a quantity beside an item to add it.</p>
+                    @endif
                     <span class="shop-pill shop-pill--bad" x-show="tooFew && ! lines.length" x-cloak>Add at least one item before saving.</span>
 
                     <div class="shop-list" x-show="lines.length" x-cloak>

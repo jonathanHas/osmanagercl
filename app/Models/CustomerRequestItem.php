@@ -140,8 +140,16 @@ class CustomerRequestItem extends Model
 
     public const SECTION_OTHER = 'other';
 
+    /**
+     * The hamper itself on a hamper order: one line, kept by the service, whose
+     * quantity is how many to make. It carries the packed / collected state; the
+     * order's other lines are what goes into each hamper.
+     */
+    public const SECTION_HAMPER = 'hamper';
+
     /** The parts of a Christmas order, in the order they are packed and printed. */
     public const SECTION_LABELS = [
+        self::SECTION_HAMPER => 'Hampers',
         self::SECTION_VEG => 'Veg',
         self::SECTION_FRUIT => 'Fruit',
         self::SECTION_CHEESE => 'Cheese',
@@ -156,6 +164,7 @@ class CustomerRequestItem extends Model
         'description',
         'quantity',
         'unit',
+        'unit_price',
         'case_units',
         'notes',
         'hold_for_collection',
@@ -172,6 +181,7 @@ class CustomerRequestItem extends Model
     {
         return [
             'quantity' => 'decimal:2',
+            'unit_price' => 'decimal:2',
             'case_units' => 'integer',
             'hold_for_collection' => 'boolean',
             'arrived_at' => 'datetime',
@@ -382,6 +392,20 @@ class CustomerRequestItem extends Model
             self::UNIT_EUR => '€'.$number.' worth',
             default => $number,
         };
+    }
+
+    /**
+     * What the line comes to at the price taken with the order: quantity times
+     * the price per kg or each, or the amount itself for a line taken by value.
+     * Null when no price is known.
+     */
+    public function lineValue(): ?float
+    {
+        if ($this->unit === self::UNIT_EUR) {
+            return round((float) $this->quantity, 2);
+        }
+
+        return $this->unit_price === null ? null : round((float) $this->quantity * (float) $this->unit_price, 2);
     }
 
     public function sectionLabel(): string

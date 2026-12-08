@@ -13,6 +13,11 @@
  * `seed` is the order's lines on an edit, or the old input after a bounced
  * save. `categorySections` maps a POS category to a section, for products found
  * by the shop-wide search.
+ *
+ * `options.hamper` turns it into the hamper form: the list is cheese only, every
+ * search also looks in the rest of the shop (that is where a hamper's other
+ * contents come from), rows carry the till price, and the lines are priced and
+ * added up against `options.budget` for each of `options.count` hampers.
  */
 import mix from './mix.js';
 import productImages from './product-images.js';
@@ -47,6 +52,8 @@ const makeRow = (row) => ({
     qty: row.qty ?? '',
     note: row.note ?? '',
     image_url: row.image_url ?? null,
+    // Till price, VAT included, per kg or each; only the hamper form has it.
+    price: row.price ?? null,
     favourite: Boolean(row.favourite),
     // Added on this screen (searched, typed or a second line of a product),
     // as opposed to a row the catalogue always lists.
@@ -54,9 +61,12 @@ const makeRow = (row) => ({
     text: `${fold(row.name)} ${row.code ?? ''}`,
 });
 
-export default (catalogue = [], seed = [], categorySections = {}, sectionLabels = {}) => mix(productImages(), productTypeahead(), {
+export default (catalogue = [], seed = [], categorySections = {}, sectionLabels = {}, options = {}) => mix(productImages(), productTypeahead(), {
     rows: [],
-    tab: 'veg',
+    tab: options.hamper ? 'cheese' : 'veg',
+    hamper: Boolean(options.hamper),
+    hamperCount: String(options.count ?? 1),
+    budget: String(options.budget ?? ''),
     tooFew: false,
     root: null,
 
@@ -104,6 +114,7 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
             code,
             name,
             image_url: line.image_url ?? null,
+            price: line.unit_price ?? null,
             added: true,
         }));
     },
@@ -149,9 +160,71 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
     rowMeta(row) {
         return [
             this.filtering ? (sectionLabels[row.section] ?? '') : '',
-            row.favourite ? 'Favourite' : '',
+            this.priceLabel(row),
+            row.favourite && ! this.hamper ? 'Favourite' : '',
             row.code === '' && ! row.favourite ? 'Typed, to match later' : '',
+            row.code === '' && row.favourite && this.hamper ? 'No till price yet' : '',
         ].filter(Boolean).join(' · ');
+    },
+
+    money(value) {
+        return `€${Number(value).toFixed(2)}`;
+    },
+
+    /** "€24.50 per kg", from the till. */
+    priceLabel(row) {
+        if (row.price === null || row.price === undefined) {
+            return '';
+        }
+
+        return `${this.money(row.price)} ${row.unit === 'kg' ? 'per kg' : 'each'}`;
+    },
+
+    /**
+     * What a line comes to: the amount itself when it is taken by value, else
+     * quantity times the till price. Null when there is no price to go on.
+     */
+    lineValue(row) {
+        const quantity = amount(row.qty);
+
+        if (quantity <= 0) {
+            return null;
+        }
+
+        if (row.unit === 'eur') {
+            return quantity;
+        }
+
+        return row.price === null || row.price === undefined ? null : quantity * row.price;
+    },
+
+    lineValueLabel(row) {
+        const value = this.lineValue(row);
+
+        return value === null ? '' : this.money(value);
+    },
+
+    /** One hamper's contents, at till prices. */
+    get contentsValue() {
+        return this.lines.reduce((sum, row) => sum + (this.lineValue(row) ?? 0), 0);
+    },
+
+    /** Lines that could not be priced, so the total is known to be short. */
+    get unpriced() {
+        return this.lines.filter((row) => this.lineValue(row) === null).length;
+    },
+
+    get budgetValue() {
+        return amount(String(this.budget).replace('€', ''));
+    },
+
+    /** Budget less contents; negative when the hamper is over. */
+    get budgetLeft() {
+        return this.budgetValue - this.contentsValue;
+    },
+
+    get hamperCountValue() {
+        return Math.max(1, Math.round(amount(this.hamperCount)) || 1);
     },
 
     /** "2 bags · Veg" for the order summary. */
@@ -168,7 +241,7 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
 
         return [
             quantity,
-            sectionLabels[row.section] ?? '',
+            this.hamper ? this.lineValueLabel(row) : (sectionLabels[row.section] ?? ''),
             row.code === '' ? 'to match later' : '',
         ].filter(Boolean).join(' · ');
     },
@@ -178,7 +251,7 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
      * ask the shop-wide search, so the common case costs no request.
      */
     onType() {
-        if (this.filtering && ! this.visible.length) {
+        if (this.filtering && (this.hamper || ! this.visible.length)) {
             this.search();
 
             return;
@@ -213,11 +286,16 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
             return;
         }
 
+        const section = categorySections[product.category_id] ?? 'other';
+
         this.add({
-            section: categorySections[product.category_id] ?? 'other',
+            section,
             code: product.code,
             name: product.name,
             image_url: product.image_url ?? null,
+            price: this.hamper ? (product.price_with_vat ?? null) : null,
+            // Cheese goes by weight; anything else in a hamper by the item.
+            unit: this.hamper && section === 'cheese' ? 'kg' : 'unit',
         });
     },
 
@@ -236,7 +314,7 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
 
     /** A second line of the same item, for another unit or another size of piece. */
     again(row) {
-        this.add({ section: row.section, code: row.code, name: row.name, unit: row.unit, image_url: row.image_url }, row);
+        this.add({ section: row.section, code: row.code, name: row.name, unit: row.unit, image_url: row.image_url, price: row.price }, row);
     },
 
     add(values, after = null) {
@@ -293,7 +371,8 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
     },
 
     submitGuard(event) {
-        if (this.lines.length === 0) {
+        // A hamper can be ordered on its description alone.
+        if (this.lines.length === 0 && ! this.hamper) {
             event.preventDefault();
             this.tooFew = true;
         }

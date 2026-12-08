@@ -12,8 +12,10 @@ use App\Services\ChristmasOrderService;
 use App\Services\CustomerRequestService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -79,6 +81,20 @@ class ChristmasOrdersTest extends TestCase
             $table->string('units');
         });
 
+        $pos->create('TAXCATEGORIES', function (Blueprint $table) {
+            $table->string('ID')->primary();
+            $table->string('NAME')->nullable();
+        });
+        $pos->create('TAXES', function (Blueprint $table) {
+            $table->string('ID')->primary();
+            $table->string('NAME')->nullable();
+            $table->string('CATEGORY');
+            $table->decimal('RATE', 8, 4)->default(0);
+            $table->integer('RATEORDER')->nullable();
+        });
+        DB::connection('pos')->table('TAXCATEGORIES')->insert(['ID' => 't23', 'NAME' => 'Standard']);
+        DB::connection('pos')->table('TAXES')->insert(['ID' => 'x23', 'NAME' => '23%', 'CATEGORY' => 't23', 'RATE' => 0.23, 'RATEORDER' => 1]);
+
         DB::connection('pos')->table('PRODUCTS')->insert([
             ['ID' => 'p-sprouts', 'NAME' => 'Brussels Sprouts', 'CODE' => self::SPROUTS, 'CATEGORY' => 'SUB2', 'ISSCALE' => true],
             ['ID' => 'p-carrots', 'NAME' => 'Carrots', 'CODE' => self::CARROTS, 'CATEGORY' => 'SUB2', 'ISSCALE' => true],
@@ -89,6 +105,9 @@ class ChristmasOrdersTest extends TestCase
             ['ID' => 'p-oats', 'NAME' => 'Oat drink', 'CODE' => '5000000000055', 'CATEGORY' => '001', 'ISSCALE' => false],
             ['ID' => 'p-hidden', 'NAME' => 'Hidden turnip', 'CODE' => '2000000000062', 'CATEGORY' => 'SUB2', 'ISSCALE' => true],
         ]);
+        // Hamper prices: cheese at €20 a kg with no VAT, the oat drink €2.00 net at 23%.
+        DB::connection('pos')->table('PRODUCTS')->where('ID', 'p-farm')->update(['PRICESELL' => 20]);
+        DB::connection('pos')->table('PRODUCTS')->where('ID', 'p-oats')->update(['PRICESELL' => 2, 'TAXCAT' => 't23']);
         DB::connection('pos')->table('PRODUCTS_CAT')->insert(array_map(
             fn (string $id) => ['PRODUCT' => $id],
             ['p-sprouts', 'p-carrots', 'p-lemon', 'p-brie', 'p-farm', 'p-oats']
@@ -101,6 +120,160 @@ class ChristmasOrdersTest extends TestCase
             ['ID' => 'v1', 'product' => self::SPROUTS, 'unitId' => 1],
             ['ID' => 'v2', 'product' => '2000000000039', 'unitId' => 2],
         ]);
+    }
+
+    /** A hamper form post: three €60 hampers with 250 g of cheese and two oat drinks in each. */
+    private function hamperPayload(array $override = []): array
+    {
+        return $override + [
+            'hamper' => '1',
+            'customer_name' => 'Hetty Hamper',
+            'wanted_on' => '2026-12-22',
+            'hamper_count' => '3',
+            'hamper_budget' => '60',
+            'notes' => 'Mainly cheese, no nuts',
+            'items' => [
+                ['product_code' => '5000000000048', 'product_name' => 'Mossfield Farmhouse', 'quantity' => '0,25', 'unit' => 'kg', 'section' => 'cheese'],
+                ['product_code' => '5000000000055', 'product_name' => 'Oat drink', 'quantity' => '2', 'unit' => 'unit', 'section' => 'other'],
+            ],
+        ];
+    }
+
+    public function test_a_hamper_order_prices_its_contents_from_the_till(): void
+    {
+        $this->actingAs($this->staff())
+            ->get(route('customer-requests.christmas.hampers.create'))
+            ->assertOk()
+            ->assertSee('What the customer wants');
+
+        $this->actingAs($this->staff())
+            ->post(route('customer-requests.christmas.store'), $this->hamperPayload())
+            ->assertSessionHasNoErrors();
+
+        $order = CustomerRequest::christmas()->with('items')->sole();
+
+        $this->assertTrue($order->isHamperOrder());
+        $this->assertSame('3 hampers · €60 each', $order->hamperLabel());
+
+        // The form sends no prices: they are read from the till, VAT included.
+        $cheese = $order->items->firstWhere('section', 'cheese');
+        $drink = $order->items->firstWhere('section', 'other');
+        $this->assertSame('20.00', $cheese->unit_price);
+        $this->assertSame('2.46', $drink->unit_price);
+        $this->assertSame(9.92, $order->hamperContentsValue());
+
+        // The hampers themselves are one line the service keeps.
+        $hamper = $order->items->firstWhere('section', CustomerRequestItem::SECTION_HAMPER);
+        $this->assertSame('3.00', $hamper->quantity);
+        $this->assertSame('Hamper €60', $hamper->description);
+
+        $this->actingAs($this->staff())
+            ->get(route('customer-requests.christmas.show', $order))
+            ->assertOk()
+            ->assertSee('Mainly cheese, no nuts')
+            ->assertSee('€9.92')
+            ->assertSee('Left to fill');
+    }
+
+    public function test_a_hamper_can_be_ordered_on_a_note_alone_and_edited_without_losing_its_line(): void
+    {
+        $this->actingAs($this->staff())
+            ->post(route('customer-requests.christmas.store'), $this->hamperPayload(['items' => [], 'hamper_count' => '1']))
+            ->assertSessionHasNoErrors();
+
+        $order = CustomerRequest::christmas()->with('items')->sole();
+        $hamperLine = $order->items->sole();
+        $this->assertSame(CustomerRequestItem::SECTION_HAMPER, $hamperLine->section);
+
+        // How many is required, and the form may not post the hamper line itself.
+        $this->actingAs($this->staff())
+            ->post(route('customer-requests.christmas.store'), $this->hamperPayload(['hamper_count' => '']))
+            ->assertSessionHasErrors('hamper_count');
+        $this->actingAs($this->staff())
+            ->post(route('customer-requests.christmas.store'), $this->hamperPayload(['items' => [
+                ['description' => 'Hamper', 'quantity' => '1', 'unit' => 'unit', 'section' => 'hamper'],
+            ]]))
+            ->assertSessionHasErrors('items.0.section');
+
+        // The edit form does not list the hamper line; saving keeps it and updates the count.
+        $this->actingAs($this->staff())
+            ->get(route('customer-requests.christmas.edit', $order))
+            ->assertOk()
+            ->assertSee('In each hamper');
+
+        $this->actingAs($this->staff())
+            ->put(route('customer-requests.christmas.update', $order), $this->hamperPayload(['hamper_count' => '2', 'hamper_budget' => '45,50']))
+            ->assertSessionHasNoErrors();
+
+        $order->refresh()->load('items');
+        $this->assertSame(2, $order->hamper_count);
+        $this->assertSame('45.50', $order->hamper_budget);
+        $this->assertCount(3, $order->items);
+        $this->assertSame($hamperLine->id, $order->items->firstWhere('section', CustomerRequestItem::SECTION_HAMPER)->id);
+        $this->assertSame('2.00', $order->items->firstWhere('section', CustomerRequestItem::SECTION_HAMPER)->quantity);
+    }
+
+    public function test_totals_count_a_hampers_contents_once_per_hamper_and_leave_the_hamper_out(): void
+    {
+        $this->actingAs($this->staff())->post(route('customer-requests.christmas.store'), $this->hamperPayload());
+        $this->order([['product_code' => '5000000000048', 'product_name' => 'Mossfield Farmhouse', 'quantity' => 0.5, 'unit' => 'kg', 'section' => 'cheese']]);
+
+        $totals = app(ChristmasOrderService::class)->totals();
+        $names = array_column(array_merge($totals['matched'], $totals['unmatched']), 'name');
+
+        $this->assertNotContains('Hamper €60', $names);
+
+        // 3 hampers × 0.25 kg, plus 0.5 kg on its own.
+        $cheese = collect($totals['matched'])->firstWhere('code', '5000000000048');
+        $this->assertSame('1.25 kg', $cheese['total']);
+        $this->assertSame('6', collect($totals['matched'])->firstWhere('code', '5000000000055')['total']);
+    }
+
+    public function test_a_hamper_photo_is_shrunk_kept_with_the_order_and_shown_in_the_gallery(): void
+    {
+        Storage::fake('local');
+
+        $this->actingAs($this->staff())->post(route('customer-requests.christmas.store'), $this->hamperPayload());
+        $order = CustomerRequest::christmas()->sole();
+
+        $this->actingAs($this->staff())
+            ->post(route('customer-requests.christmas.photo.store', $order), ['photo' => UploadedFile::fake()->image('hamper.jpg', 3000, 2000)])
+            ->assertSessionHas('success');
+
+        $first = $order->refresh()->hamper_photo_path;
+        Storage::disk('local')->assertExists($first);
+        [$width, $height] = getimagesizefromstring(Storage::disk('local')->get($first));
+        $this->assertSame([1600, 1067], [$width, $height]);
+
+        $this->actingAs($this->staff())
+            ->get(route('customer-requests.christmas.photo', $order))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/jpeg');
+        $this->actingAs($this->staff())
+            ->get(route('customer-requests.christmas.hampers'))
+            ->assertOk()
+            ->assertSee('Hetty Hamper');
+
+        // Not a picture: refused. A new photo replaces the old file.
+        $this->actingAs($this->staff())
+            ->post(route('customer-requests.christmas.photo.store', $order), ['photo_file' => UploadedFile::fake()->create('notes.pdf', 10, 'application/pdf')])
+            ->assertSessionHasErrors('photo_file');
+        $this->actingAs($this->staff())
+            ->post(route('customer-requests.christmas.photo.store', $order), ['photo_file' => UploadedFile::fake()->image('again.png', 800, 600)]);
+
+        $second = $order->refresh()->hamper_photo_path;
+        $this->assertNotSame($first, $second);
+        Storage::disk('local')->assertMissing($first);
+
+        $this->actingAs($this->staff())->delete(route('customer-requests.christmas.photo.remove', $order));
+        $this->assertNull($order->refresh()->hamper_photo_path);
+        Storage::disk('local')->assertMissing($second);
+
+        // A fruit and veg order has no photo.
+        $plain = $this->order([self::sprouts(1, 'bag')]);
+        $this->actingAs($this->staff())
+            ->post(route('customer-requests.christmas.photo.store', $plain), ['photo' => UploadedFile::fake()->image('x.jpg')])
+            ->assertNotFound();
     }
 
     private function staff(string $role = 'employee'): User

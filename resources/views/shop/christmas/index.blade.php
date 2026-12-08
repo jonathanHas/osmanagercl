@@ -27,6 +27,10 @@
                     <x-shop.icon name="list-checks" />
                     Totals
                 </a>
+                <a class="shop-btn shop-btn--secondary" href="{{ route('customer-requests.christmas.hampers') }}">
+                    <x-shop.icon name="camera" />
+                    Hamper photos
+                </a>
                 @if ($canEditFavourites)
                     <a class="shop-btn shop-btn--secondary" href="{{ route('customer-requests.christmas.favourites') }}">
                         <x-shop.icon name="bookmark" />
@@ -47,20 +51,28 @@
                     @foreach ($orders as $order)
                         @php
                             $state = $order->packingState();
-                            $names = $order->items->take(4)->map(fn ($item) => $item->label())->implode(', ');
-                            $more = $order->items->count() - 4;
+                            $contents = $order->items->reject(fn ($item) => $item->section === \App\Models\CustomerRequestItem::SECTION_HAMPER);
+                            $names = $contents->take(4)->map(fn ($item) => $item->label())->implode(', ');
+                            $more = $contents->count() - 4;
                         @endphp
                         <div class="shop-row shop-xmas-order">
                             <a class="shop-row__main" href="{{ route('customer-requests.christmas.show', $order) }}">
                                 <span class="shop-row__title">{{ $order->customer_name }}</span>
                                 <span class="shop-row__meta">
                                     {{ $order->collection_slot ?: 'Any time' }}
-                                    · {{ $order->items->count() }} {{ $order->items->count() === 1 ? 'item' : 'items' }}:
-                                    {{ $names }}@if ($more > 0), +{{ $more }} more @endif
+                                    @if ($contents->isNotEmpty())
+                                        · {{ $contents->count() }} {{ $contents->count() === 1 ? 'item' : 'items' }}:
+                                        {{ $names }}@if ($more > 0), +{{ $more }} more @endif
+                                    @elseif ($order->notes)
+                                        · {{ \Illuminate\Support\Str::limit($order->notes, 90) }}
+                                    @endif
                                 </span>
                             </a>
 
                             <div class="shop-inline">
+                                @if ($order->isHamperOrder())
+                                    <span class="shop-pill shop-pill--sage"><x-shop.icon name="gift" size="sm" />{{ $order->hamperLabel() }}</span>
+                                @endif
                                 <span class="shop-pill {{ $order->isPaid() ? 'shop-pill--ok' : 'shop-pill--warn' }}">{{ $order->paymentLabel() }}</span>
                                 <span class="shop-pill {{ $stateTone[$state][0] }}">{{ $stateTone[$state][1] }}</span>
                             </div>
@@ -89,9 +101,13 @@
         @endforelse
 
         <div class="shop-actions">
+            <a class="shop-btn shop-btn--secondary shop-btn--lg" href="{{ route('customer-requests.christmas.hampers.create') }}">
+                <x-shop.icon name="gift" />
+                New hamper order
+            </a>
             <a class="shop-btn shop-btn--primary shop-btn--lg" href="{{ route('customer-requests.christmas.create') }}">
                 <x-shop.icon name="plus" />
-                New order
+                New fruit, veg &amp; cheese order
             </a>
         </div>
     </main>

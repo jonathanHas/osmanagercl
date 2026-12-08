@@ -11,8 +11,11 @@ use App\Models\VegDetails;
 use App\Services\Shop\ProductImageUrls;
 use Carbon\CarbonInterface;
 use DomainException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Christmas orders: fruit, veg and cheese a customer orders ahead and collects
@@ -43,6 +46,11 @@ class ChristmasOrderService
         CustomerRequestItem::SECTION_FRUIT,
         CustomerRequestItem::SECTION_CHEESE,
     ];
+
+    /** Where hamper photos are kept on the local disk, and the longest side they are shrunk to. */
+    public const PHOTO_FOLDER = 'christmas-hampers';
+
+    private const PHOTO_MAX_SIDE = 1600;
 
     /** The stages an order is moved between as a whole. */
     public const STAGES = [
@@ -77,11 +85,19 @@ class ChristmasOrderService
      * A favourite linked to a till product replaces that product's own row, so
      * nothing is listed twice.
      *
-     * @return list<array{section: string, code: string|null, name: string, unit: string, favourite: bool, image_url: string|null}>
+     * `$sections` narrows the list (the hamper form lists cheese only) and
+     * `$withPrices` adds each till product's price, VAT included, per kg or each.
+     *
+     * @param  list<string>  $sections
+     * @return list<array{section: string, code: string|null, name: string, unit: string, favourite: bool, image_url: string|null, price?: float|null}>
      */
-    public function catalogue(): array
+    public function catalogue(array $sections = self::FORM_SECTIONS, bool $withPrices = false): array
     {
-        $products = $this->till->productsInCategories(array_keys(self::CATEGORY_SECTIONS));
+        $categories = array_keys(array_intersect(self::CATEGORY_SECTIONS, $sections));
+        $products = $this->till->productsInCategories($categories, $withPrices);
+        $prices = $withPrices
+            ? $products->mapWithKeys(fn (Product $product) => [(string) $product->CODE => round($product->getGrossPrice(), 2)])
+            : collect();
         $units = $this->defaultUnits($products);
 
         // A favourite nobody has linked yet still counts as its till product when
@@ -103,7 +119,7 @@ class ChristmasOrderService
 
         $rows = [];
 
-        foreach (self::FORM_SECTIONS as $section) {
+        foreach ($sections as $section) {
             foreach ($favourites->where('section', $section) as $favourite) {
                 $rows[] = ['code' => $favourite['code'] !== null ? (string) $favourite['code'] : null] + $favourite;
             }
@@ -127,7 +143,9 @@ class ChristmasOrderService
         $urls = $this->imageUrls(array_column($rows, 'code'));
 
         return array_map(
-            fn (array $row) => $row + ['image_url' => $row['code'] !== null ? ($urls[$row['code']] ?? null) : null],
+            fn (array $row) => $row
+                + ['image_url' => $row['code'] !== null ? ($urls[$row['code']] ?? null) : null]
+                + ($withPrices ? ['price' => $row['code'] !== null ? $prices->get($row['code']) : null] : []),
             $rows
         );
     }
@@ -175,9 +193,163 @@ class ChristmasOrderService
     {
         return $this->requests->create(
             ['type' => CustomerRequest::TYPE_CHRISTMAS] + $data,
-            $items,
+            $this->hamperLines($data, $items, null),
             $user
         );
+    }
+
+    /**
+     * A hamper order's lines as they are stored: what goes into each hamper,
+     * priced from the till, followed by the line for the hampers themselves.
+     * Any other order's lines come back untouched.
+     *
+     * The hamper line is the service's, never the form's: its quantity is the
+     * number of hampers, and it is what Packed and Collected move when an order
+     * has a note and no contents. On an edit it keeps its id, so its status and
+     * log survive.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<int, array<string, mixed>>  $items
+     * @return array<int, array<string, mixed>>
+     */
+    private function hamperLines(array $data, array $items, ?CustomerRequest $order): array
+    {
+        $count = (int) ($data['hamper_count'] ?? 0);
+
+        if ($count < 1) {
+            return $items;
+        }
+
+        $prices = $this->tillPrices(array_column($items, 'product_code'));
+
+        $items = array_map(fn (array $item) => [
+            'unit_price' => filled($item['product_code'] ?? null) ? ($prices[(string) $item['product_code']] ?? null) : null,
+        ] + $item, array_values($items));
+
+        $budget = $data['hamper_budget'] ?? null;
+
+        $items[] = [
+            'id' => $order?->items()->where('section', CustomerRequestItem::SECTION_HAMPER)->value('id'),
+            'description' => filled($budget) ? 'Hamper €'.CustomerRequestItem::formatQuantity($budget) : 'Hamper',
+            'quantity' => $count,
+            'unit' => CustomerRequestItem::UNIT_UNIT,
+            'section' => CustomerRequestItem::SECTION_HAMPER,
+            'unit_price' => filled($budget) ? round((float) $budget, 2) : null,
+        ];
+
+        return $items;
+    }
+
+    /**
+     * Till prices by product code, VAT included, per kg or each.
+     *
+     * @param  array<int, string|null>  $codes
+     * @return array<string, float>
+     */
+    private function tillPrices(array $codes): array
+    {
+        $codes = array_values(array_unique(array_filter(array_map('strval', array_filter($codes, 'filled')))));
+
+        if ($codes === []) {
+            return [];
+        }
+
+        return Product::query()
+            ->select(['ID', 'CODE', 'PRICESELL', 'TAXCAT'])
+            ->with('tax')
+            ->whereIn('CODE', $codes)
+            ->get()
+            ->mapWithKeys(fn (Product $product) => [(string) $product->CODE => round($product->getGrossPrice(), 2)])
+            ->all();
+    }
+
+    /**
+     * Keep a photo of the finished hamper with the order, replacing any earlier
+     * one. A phone photo runs to several megabytes, so it is shrunk to 1600 px
+     * on its longest side and turned the right way up; a file that cannot be
+     * read as a picture is refused.
+     *
+     * @throws DomainException when the upload is not a readable picture
+     */
+    public function storeHamperPhoto(CustomerRequest $order, UploadedFile $file): void
+    {
+        $jpeg = self::shrunkJpeg($file);
+
+        if ($jpeg === null) {
+            throw new DomainException('That file could not be read as a photo.');
+        }
+
+        $path = self::PHOTO_FOLDER.'/'.$order->id.'-'.Str::lower(Str::random(12)).'.jpg';
+        $old = $order->hamper_photo_path;
+
+        Storage::disk('local')->put($path, $jpeg);
+        $order->forceFill(['hamper_photo_path' => $path])->save();
+
+        if ($old !== null && $old !== $path) {
+            Storage::disk('local')->delete($old);
+        }
+    }
+
+    public function removeHamperPhoto(CustomerRequest $order): void
+    {
+        if ($order->hamper_photo_path !== null) {
+            Storage::disk('local')->delete($order->hamper_photo_path);
+            $order->forceFill(['hamper_photo_path' => null])->save();
+        }
+    }
+
+    /**
+     * The upload as a JPEG no larger than PHOTO_MAX_SIDE, upright. Null when GD
+     * cannot decode it.
+     */
+    private static function shrunkJpeg(UploadedFile $file): ?string
+    {
+        $image = @imagecreatefromstring((string) file_get_contents($file->getRealPath()));
+
+        if ($image === false) {
+            return null;
+        }
+
+        // A phone stores the picture sideways and says so in EXIF.
+        $orientation = function_exists('exif_read_data')
+            ? (@exif_read_data($file->getRealPath())['Orientation'] ?? 1)
+            : 1;
+
+        $angle = [3 => 180, 6 => -90, 8 => 90][$orientation] ?? 0;
+
+        if ($angle !== 0) {
+            $image = imagerotate($image, $angle, 0) ?: $image;
+        }
+
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $scale = min(1, self::PHOTO_MAX_SIDE / max($width, $height));
+
+        if ($scale < 1) {
+            $image = imagescale($image, (int) round($width * $scale), (int) round($height * $scale)) ?: $image;
+        }
+
+        ob_start();
+        imagejpeg($image, null, 82);
+
+        return ob_get_clean() ?: null;
+    }
+
+    /**
+     * Hamper orders that have a photo, newest first: the reference for "same as
+     * last year". Not limited to open orders or to this Christmas.
+     *
+     * @return Collection<int, CustomerRequest>
+     */
+    public function hamperGallery(): Collection
+    {
+        return CustomerRequest::christmas()
+            ->whereNotNull('hamper_count')
+            ->whereNotNull('hamper_photo_path')
+            ->with('items')
+            ->orderByDesc('wanted_on')
+            ->orderByDesc('id')
+            ->get();
     }
 
     /**
@@ -186,7 +358,14 @@ class ChristmasOrderService
      */
     public function update(CustomerRequest $order, array $data, array $items, User $user): CustomerRequest
     {
-        return $this->requests->update($order, $data, $items, $user);
+        // A hamper order stays one, and a fruit and veg order never becomes one.
+        if ($order->isHamperOrder()) {
+            $data['hamper_count'] = max(1, (int) ($data['hamper_count'] ?? $order->hamper_count));
+        } else {
+            unset($data['hamper_count'], $data['hamper_budget']);
+        }
+
+        return $this->requests->update($order, $data, $this->hamperLines($data, $items, $order), $user);
     }
 
     /**
@@ -261,6 +440,8 @@ class ChristmasOrderService
     {
         $lines = CustomerRequestItem::query()
             ->whereIn('status', CustomerRequestItem::OPEN_STATUSES)
+            // The hampers themselves are not something to put away.
+            ->where(fn ($q) => $q->whereNull('section')->orWhere('section', '!=', CustomerRequestItem::SECTION_HAMPER))
             ->whereHas('request', fn ($q) => $q->christmas()->open()
                 ->when($date !== null, fn ($q) => $q->whereDate('wanted_on', $date)))
             ->with('request')
@@ -300,7 +481,10 @@ class ChristmasOrderService
         $first = $group->first();
 
         $sum = fn (Collection $lines) => self::quantitiesLabel(
-            $lines->groupBy('unit')->map(fn (Collection $unit) => $unit->sum(fn (CustomerRequestItem $l) => (float) $l->quantity))->all()
+            // A hamper order's lines are per hamper, so they count once for each.
+            $lines->groupBy('unit')->map(fn (Collection $unit) => $unit->sum(
+                fn (CustomerRequestItem $l) => (float) $l->quantity * ($l->request->hamper_count ?: 1)
+            ))->all()
         );
 
         $packed = $group->where('status', CustomerRequestItem::STATUS_PUT_ASIDE);
@@ -325,7 +509,7 @@ class ChristmasOrderService
                 ->map(fn (CustomerRequestItem $l) => [
                     'request_id' => $l->customer_request_id,
                     'customer' => $l->request->customer_name,
-                    'quantity' => $l->quantityLabel(),
+                    'quantity' => $l->quantityLabel().($l->request->hamper_count > 1 ? ' × '.$l->request->hamper_count.' hampers' : ''),
                     'notes' => $l->notes,
                     'when' => self::whenLabel($l->request),
                     'packed' => $l->status === CustomerRequestItem::STATUS_PUT_ASIDE,

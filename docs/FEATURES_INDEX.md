@@ -628,6 +628,8 @@ Pre-orders and "please source this" asks, moved out of the spreadsheet into a bo
 - **Orders and packing sheet**: by collection day and slot, payment state, Packed / Collected, printable
 - **Separate from the board**: a request of type `christmas`, left out of the everyday tabs, dashboard counts and Receiving flags
 
+- **Hamper orders**: separate form (count, budget each, what the customer wants, cheese by kg and any product, priced from the till against the budget), photo of the finished hamper, Hamper photos gallery
+
 📖 [Christmas Orders Documentation](./features/christmas-orders.md)
 
 ### Customer Statements (NEW! 2026-09-05, Updated 2026-09-07)

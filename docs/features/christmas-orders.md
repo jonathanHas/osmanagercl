@@ -29,6 +29,18 @@ All need `customer-requests.manage`; the route names are `customer-requests.chri
 
 Every product row carries its picture: on the form's list and order summary, the shop-wide search results, the totals and the packing sheet (left off the printed sheets). URLs come from `App\Services\Shop\ProductImageUrls::byCode()` in one batched lookup per page: the till photo as the Shop's cached 112 px thumbnail (`shop.product-photo`), else the supplier's picture, else a placeholder. A favourite or typed line with no product shows the placeholder until it is linked.
 
+## Hamper orders
+
+A hamper order is a Christmas order with `hamper_count` set (`CustomerRequest::isHamperOrder()`); migration `2026_12_05_000003`. It is taken on its own form (`/customer-requests/christmas/hampers/create`, the same `form.blade.php` with `$hamper = true`) and then lives in the same list, packing sheet and stages as any other Christmas order.
+
+- **Header**: the same customer, collection and payment fields, plus how many hampers, the budget for each (`hamper_budget`, optional) and "What the customer wants" (the order's `notes`). A note alone is enough to save the order.
+- **Contents** are per hamper. The form lists cheese (favourites first, by kg); every search also looks through the whole shop, and anything that is not cheese is added under "Other products" by the item. Typed lines work as elsewhere.
+- **Prices**: rows and search results show the till price, VAT included. The form adds the contents up against the budget ("Left to fill" / "Over budget by") in `christmas-order.js`. On save `ChristmasOrderService::hamperLines()` reads each line's price from the till again and stores it in `customer_request_items.unit_price`; nothing posted by the form is trusted for price. A line by "€ worth" counts as its amount; a typed line has no price and is left out of the total, with a notice saying so.
+- **The hamper line**: the service keeps one line with `section = hamper`, quantity = number of hampers, so an order with no contents can still be marked Packed and Collected. The form never posts or shows it (the request refuses `section=hamper`), and it keeps its id across edits.
+- **Totals**: a hamper order's content lines are multiplied by the number of hampers; the hamper line itself is left out.
+- **Photo**: on the order's page, "Take a photo" (opens the camera on a phone or tablet) or "Choose a picture". `storeHamperPhoto()` turns it upright from EXIF, shrinks it to 1600 px and saves it as a JPEG under `storage/app/private/christmas-hampers/` (local disk, so it is in the nightly backup); a new photo replaces the old file. Served through `customer-requests.christmas.photo`, behind the same permission as the order.
+- **Hamper photos** (`/customer-requests/christmas/hampers`): every photographed hamper, newest first and across years, with the customer, budget, contents value and note, linking to the order.
+
 ## Totals and matching
 
 `ChristmasOrderService::totals()` adds up the open orders' lines (pending and packed) per item:

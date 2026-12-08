@@ -614,7 +614,7 @@ class CustomerRequestService
 
         // Christmas order fields: only touched when the form posts them, so the
         // everyday request form never blanks them.
-        foreach (['collection_slot', 'payment_status'] as $key) {
+        foreach (['collection_slot', 'payment_status', 'hamper_count', 'hamper_budget'] as $key) {
             if (array_key_exists($key, $data)) {
                 $fields[$key] = self::nullIfBlank($data[$key]);
             }
@@ -655,6 +655,11 @@ class CustomerRequestService
         // Veg, fruit or cheese on a Christmas order; everyday lines never post it.
         if (array_key_exists('section', $item)) {
             $fields['section'] = self::nullIfBlank($item['section']);
+        }
+
+        // The till price taken with a hamper order's line; set by the service.
+        if (array_key_exists('unit_price', $item)) {
+            $fields['unit_price'] = $item['unit_price'];
         }
 
         // Put aside for the customer, or just got in and marked done. Left out

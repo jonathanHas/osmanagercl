@@ -63,9 +63,12 @@ class TillProductBrowser
      * A light read for pick lists: named columns only, so the IMAGE blob that
      * `PRODUCTS.*` drags along is never loaded.
      *
+     * With `$withPrices` the sell price and tax are loaded too, so
+     * `getGrossPrice()` works without a query per product.
+     *
      * @param  array<int, string>  $categoryIds
      */
-    public function productsInCategories(array $categoryIds): EloquentCollection
+    public function productsInCategories(array $categoryIds, bool $withPrices = false): EloquentCollection
     {
         if ($categoryIds === []) {
             return new EloquentCollection;
@@ -73,6 +76,7 @@ class TillProductBrowser
 
         return Product::query()
             ->select(['PRODUCTS.ID', 'PRODUCTS.CODE', 'PRODUCTS.NAME', 'PRODUCTS.CATEGORY', 'PRODUCTS.ISSCALE'])
+            ->when($withPrices, fn ($q) => $q->addSelect(['PRODUCTS.PRICESELL', 'PRODUCTS.TAXCAT'])->with('tax'))
             ->join('PRODUCTS_CAT', 'PRODUCTS_CAT.PRODUCT', '=', 'PRODUCTS.ID')
             ->whereIn('PRODUCTS.CATEGORY', $categoryIds)
             ->orderBy('PRODUCTS.NAME')

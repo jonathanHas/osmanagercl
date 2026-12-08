@@ -11,8 +11,10 @@ use App\Services\CustomerRequestService;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Christmas orders: taking an order, the orders by collection day, the totals
@@ -43,9 +45,93 @@ class ChristmasOrderController extends Controller
     {
         return view('shop.christmas.form', [
             'order' => null,
+            'hamper' => false,
             'catalogue' => $this->service->catalogue(),
             'seedLines' => $this->seedLines(null),
         ]);
+    }
+
+    /**
+     * The hamper form: the same customer block, how many and the budget each, a
+     * note of what they want, and cheese and other products priced as they are added.
+     */
+    public function createHamper(): View
+    {
+        return view('shop.christmas.form', [
+            'order' => null,
+            'hamper' => true,
+            'catalogue' => $this->hamperCatalogue(),
+            'seedLines' => $this->seedLines(null),
+        ]);
+    }
+
+    /** Hampers that were photographed, newest first: the reference for next year. */
+    public function hamperGallery(): View
+    {
+        return view('shop.christmas.hampers', [
+            'orders' => $this->service->hamperGallery(),
+        ]);
+    }
+
+    /**
+     * Keep a photo of the finished hamper with its order (replacing the last one).
+     * The form has a camera input and a file input; whichever was used is taken.
+     */
+    public function storePhoto(Request $request, CustomerRequest $order): RedirectResponse
+    {
+        abort_unless($order->isHamperOrder(), 404);
+
+        $rule = ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:25600'];
+
+        $request->validate(['photo' => $rule, 'photo_file' => $rule], [
+            'photo.mimes' => 'The photo must be a JPEG, PNG or WebP picture.',
+            'photo_file.mimes' => 'The photo must be a JPEG, PNG or WebP picture.',
+        ]);
+
+        $file = $request->file('photo') ?? $request->file('photo_file');
+
+        if ($file === null) {
+            return back()->with('error', 'No photo was sent.');
+        }
+
+        try {
+            $this->service->storeHamperPhoto($order, $file);
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'Photo saved with the order.');
+    }
+
+    public function photo(CustomerRequest $order): Response
+    {
+        abort_unless($order->isHamperOrder() && $order->hamper_photo_path !== null, 404);
+        abort_unless(Storage::disk('local')->exists($order->hamper_photo_path), 404);
+
+        // The path changes with every upload, so the browser may keep a copy.
+        return response(Storage::disk('local')->get($order->hamper_photo_path), 200, [
+            'Content-Type' => 'image/jpeg',
+            'Cache-Control' => 'private, max-age=604800',
+        ]);
+    }
+
+    public function removePhoto(CustomerRequest $order): RedirectResponse
+    {
+        abort_unless($order->isHamperOrder(), 404);
+
+        $this->service->removeHamperPhoto($order);
+
+        return back()->with('success', 'Photo removed.');
+    }
+
+    /**
+     * Cheese only, with prices; everything else in a hamper is found by search.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function hamperCatalogue(): array
+    {
+        return $this->service->catalogue([CustomerRequestItem::SECTION_CHEESE], true);
     }
 
     public function store(ChristmasOrderRequest $request): RedirectResponse
@@ -80,7 +166,8 @@ class ChristmasOrderController extends Controller
 
         return view('shop.christmas.form', [
             'order' => $order,
-            'catalogue' => $this->service->catalogue(),
+            'hamper' => $order->isHamperOrder(),
+            'catalogue' => $order->isHamperOrder() ? $this->hamperCatalogue() : $this->service->catalogue(),
             'seedLines' => $this->seedLines($order),
         ]);
     }
@@ -235,6 +322,7 @@ class ChristmasOrderController extends Controller
 
             return array_values(array_map(fn ($line) => [
                 'image_url' => $urls[$line['product_code'] ?? ''] ?? null,
+                'unit_price' => null,
                 'id' => $line['id'] ?? null,
                 'product_code' => $line['product_code'] ?? null,
                 'product_name' => $line['product_name'] ?? null,
@@ -252,17 +340,21 @@ class ChristmasOrderController extends Controller
 
         $urls = $this->service->imageUrls($order->items->pluck('product_code')->all());
 
-        return $order->items->map(fn (CustomerRequestItem $line) => [
-            'image_url' => $urls[$line->product_code ?? ''] ?? null,
-            'id' => $line->id,
-            'product_code' => $line->product_code,
-            'product_name' => $line->product_name,
-            'description' => $line->description,
-            'quantity' => CustomerRequestItem::formatQuantity($line->quantity),
-            'unit' => $line->unit,
-            'section' => $line->section,
-            'notes' => $line->notes ?? '',
-        ])->values()->all();
+        return $order->items
+            // The line for the hampers themselves is the service's, not the form's.
+            ->reject(fn (CustomerRequestItem $line) => $line->section === CustomerRequestItem::SECTION_HAMPER)
+            ->map(fn (CustomerRequestItem $line) => [
+                'image_url' => $urls[$line->product_code ?? ''] ?? null,
+                'unit_price' => $line->unit_price !== null ? (float) $line->unit_price : null,
+                'id' => $line->id,
+                'product_code' => $line->product_code,
+                'product_name' => $line->product_name,
+                'description' => $line->description,
+                'quantity' => CustomerRequestItem::formatQuantity($line->quantity),
+                'unit' => $line->unit,
+                'section' => $line->section,
+                'notes' => $line->notes ?? '',
+            ])->values()->all();
     }
 
     /**

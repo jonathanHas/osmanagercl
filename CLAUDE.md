@@ -178,7 +178,7 @@ For a complete list of all features with detailed descriptions, see **[Features 
 - Payment Matching & On-Account Credit
 - Statements, Aged Debtors & Emailed Statements
 - Customer Requests (pre-orders / sourcing asks, public shop-floor board, put-aside flag on deliveries)
-- Christmas Orders (`/customer-requests/christmas`: fruit, veg and cheese order form, totals per item across orders, packing sheets; requests of type `christmas`, kept off the everyday board)
+- Christmas Orders (`/customer-requests/christmas`: fruit, veg and cheese order form, hamper orders priced from the till with a photo of the finished hamper, totals per item across orders, packing sheets; requests of type `christmas`, kept off the everyday board)
 
 **Analytics & Reporting**
 - Sales Accounting Reports
@@ -263,7 +263,7 @@ php artisan optimize:clear     # Clear caches
 - **Customer Accounts**: [Customer Statements & Receivables](./docs/features/customer-statements.md) - Invoicing, payment matching, statements, aged debtors
 - **Staff Procedures**: [Staff Procedures (SOPs) from BookStack](./docs/features/sops-bookstack.md) - Help button per screen, `screen` tag, caching, image proxy, owner setup in BookStack
 - **Customer Requests**: [Customer Requests](./docs/features/customer-requests.md) - Public board, login-gated writes, line status lifecycle, delivery put-aside flag
-- **Christmas Orders**: [Christmas Orders](./docs/features/christmas-orders.md) - Order form catalogue (favourites + till products by section), units, totals and matching typed lines, how they are kept apart from everyday requests
+- **Christmas Orders**: [Christmas Orders](./docs/features/christmas-orders.md) - Order form catalogue (favourites + till products by section), units, totals and matching typed lines, hamper orders (service-owned hamper line, till prices, photo storage), how they are kept apart from everyday requests
 - **Order Comparison**: [Order Comparison & Difference Orders](./docs/features/order-management/order-comparison.md) - Comparing two orders, creating an order from the difference, or from lines picked off both
 - **Dynamis Pricing**: [Dynamis Invoice Pricing](./docs/features/dynamis-pricing.md) - PDF parser, guide RRP formula (PHP + mirrored in the office page's JS and the Shop screen's `dynamis-pricing.js`), box counts, `FruitVegPriceService` as the one F&V till price write
 - **Supplier Sales**: [Supplier Sales](./docs/features/supplier-sales-analysis.md) - `SupplierSalesAnalysisService`, how steadiness / strong / trend are worked out, threshold constants, why weeks are bucketed in PHP

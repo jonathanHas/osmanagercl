@@ -1318,6 +1318,8 @@ Route::middleware('auth')->group(function () {
                 Route::get('/create', [ChristmasOrderController::class, 'create'])->name('create');
                 Route::post('/', [ChristmasOrderController::class, 'store'])->name('store');
                 Route::get('/totals', [ChristmasOrderController::class, 'totals'])->name('totals');
+                Route::get('/hampers', [ChristmasOrderController::class, 'hamperGallery'])->name('hampers');
+                Route::get('/hampers/create', [ChristmasOrderController::class, 'createHamper'])->name('hampers.create');
                 Route::patch('/lines/{item}/match', [ChristmasOrderController::class, 'match'])
                     ->whereNumber('item')->name('match');
                 Route::middleware('role:manager,admin')->group(function () {
@@ -1334,6 +1336,12 @@ Route::middleware('auth')->group(function () {
                     ->whereNumber('order')->name('stage');
                 Route::post('/{order}/cancel', [ChristmasOrderController::class, 'cancel'])
                     ->whereNumber('order')->name('cancel');
+                Route::get('/{order}/photo', [ChristmasOrderController::class, 'photo'])
+                    ->whereNumber('order')->name('photo');
+                Route::post('/{order}/photo', [ChristmasOrderController::class, 'storePhoto'])
+                    ->whereNumber('order')->name('photo.store');
+                Route::delete('/{order}/photo', [ChristmasOrderController::class, 'removePhoto'])
+                    ->whereNumber('order')->name('photo.remove');
             });
             Route::get('/create', [CustomerRequestController::class, 'create'])->name('create');
             Route::post('/', [CustomerRequestController::class, 'store'])->name('store');
