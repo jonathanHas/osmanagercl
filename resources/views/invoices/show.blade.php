@@ -241,6 +241,12 @@
                                        class="w-full bg-gray-700 border-gray-600 text-gray-100 rounded-md text-sm"
                                        placeholder="Transaction ref...">
                             </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-400 mb-1">Payment note</label>
+                                <textarea name="notes" rows="2" maxlength="1000"
+                                          class="w-full bg-gray-700 border-gray-600 text-gray-100 rounded-md text-sm"
+                                          placeholder="Optional, shown on Supplier Payments"></textarea>
+                            </div>
                             <button type="submit" 
                                     class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded text-sm">
                                 Mark as Paid

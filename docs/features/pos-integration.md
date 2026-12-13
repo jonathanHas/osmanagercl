@@ -89,7 +89,7 @@ public function stockCurrent()
 Product::active()->get();
 
 // Products in stock
-Product::inStock()->get();
+Product::inCurrentStock()->get();
 
 // Products that are stocked
 Product::stocked()->get();
@@ -310,9 +310,6 @@ $repository->updateSupplierCost('product-code', 15.99);
 
 // Get products with low margins
 $lowMarginProducts = $repository->getLowMarginProducts(20.0);
-
-// Get supplier statistics
-$stats = $repository->getSupplierStatistics('supplier-id');
 
 // Find products without suppliers
 $orphanProducts = $repository->getProductsWithoutSuppliers();

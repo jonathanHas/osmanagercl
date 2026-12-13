@@ -2,189 +2,106 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Invoice;
+use App\Models\AccountingSupplier;
+use App\Services\SupplierPaymentService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class SupplierPaymentsController extends Controller
 {
+    public function __construct(private SupplierPaymentService $payments) {}
+
     public function index(Request $request)
     {
-        // Default to current month
-        $startDate = $request->get('start_date', now()->startOfMonth()->format('Y-m-d'));
-        $endDate = $request->get('end_date', now()->format('Y-m-d'));
-        $sort = $request->get('sort', 'date_desc');
-        $groupBy = $request->get('group_by', 'none');
+        $filters = $this->filters($request);
 
-        // If no dates provided, show form only
-        if (! $request->filled('start_date')) {
-            return view('suppliers.payments', compact('startDate', 'endDate', 'sort', 'groupBy'));
-        }
+        $payments = $this->payments->list($filters['from'], $filters['to'], $filters['supplier_id'], $filters['sort']);
 
-        $startDateTime = Carbon::parse($startDate)->startOfDay();
-        $endDateTime = Carbon::parse($endDate)->endOfDay();
-
-        // Get paid invoices within the date range
-        $paidInvoices = Invoice::with('supplier')
-            ->where('payment_status', 'paid')
-            ->whereNotNull('payment_date')
-            ->whereBetween('payment_date', [$startDateTime, $endDateTime])
-            ->get();
-
-        // Map to payment records
-        $payments = $paidInvoices->map(function ($invoice) {
-            return [
-                'date' => $invoice->payment_date,
-                'invoice_date' => $invoice->invoice_date,
-                'supplier_name' => $invoice->supplier->name ?? $invoice->supplier_name ?? 'Unknown',
-                'supplier_id' => $invoice->supplier_id,
-                'amount' => (float) $invoice->total_amount,
-                'type' => $this->formatPaymentMethod($invoice->payment_method),
-                'reference' => $invoice->payment_reference,
-                'invoice_number' => $invoice->invoice_number,
-                'payment_method' => $invoice->payment_method,
-            ];
-        });
-
-        // Apply sorting
-        $payments = match ($sort) {
-            'date_asc' => $payments->sortBy('date'),
-            'supplier_asc' => $payments->sortBy('supplier_name')->values(),
-            'supplier_desc' => $payments->sortByDesc('supplier_name')->values(),
-            default => $payments->sortByDesc('date'),
-        };
-
-        // Calculate summary stats
-        $totalPayments = $payments->sum('amount');
-        $paymentCount = $payments->count();
-
-        // Group by payment method for breakdown
-        $methodTotals = $payments->groupBy('payment_method')->map(fn ($group) => $group->sum('amount'));
-
-        // Group by supplier if requested
-        $groupedPayments = null;
-        if ($groupBy === 'supplier') {
-            $groupedPayments = $payments->groupBy('supplier_name')->map(function ($group) {
-                return [
-                    'payments' => $group->values(),
-                    'total' => $group->sum('amount'),
-                    'count' => $group->count(),
-                ];
-            })->sortKeys();
-        }
-
-        return view('suppliers.payments', compact(
-            'startDate',
-            'endDate',
-            'sort',
-            'groupBy',
-            'payments',
-            'groupedPayments',
-            'totalPayments',
-            'paymentCount',
-            'methodTotals'
-        ));
+        return view('suppliers.payments', [
+            'payments' => $payments,
+            'suppliers' => $this->payments->suppliersWithPayments(),
+            'supplier' => $filters['supplier'],
+            'supplierId' => $filters['supplier_id'],
+            'startDate' => $filters['from']->toDateString(),
+            'endDate' => $filters['to']->toDateString(),
+            'sort' => $filters['sort'],
+            'totalPaid' => $payments->sum->total,
+            'invoiceCount' => $payments->sum(fn ($payment) => $payment->invoices->count()),
+            'methodTotals' => $payments->groupBy->method_label->map(fn ($group) => $group->sum->total)->sortDesc(),
+        ]);
     }
 
-    private function formatPaymentMethod(?string $method): string
-    {
-        if (! $method) {
-            return 'Unknown';
-        }
-
-        $methods = [
-            'bank_transfer' => 'Bank Transfer',
-            'bacs' => 'BACS',
-            'cash' => 'Cash',
-            'cheque' => 'Cheque',
-            'card' => 'Card',
-            'credit_card' => 'Credit Card',
-            'other' => 'Other',
-        ];
-
-        return $methods[$method] ?? ucfirst(str_replace('_', ' ', $method));
-    }
-
+    /**
+     * One row per invoice, with its payment's details repeated on each row, so
+     * a supplier can tick payments off against their own ledger.
+     */
     public function exportCsv(Request $request)
     {
-        $startDate = $request->get('start_date', now()->startOfMonth()->format('Y-m-d'));
-        $endDate = $request->get('end_date', now()->format('Y-m-d'));
-        $sort = $request->get('sort', 'date_desc');
-        $groupBy = $request->get('group_by', 'none');
+        $filters = $this->filters($request);
 
-        $startDateTime = Carbon::parse($startDate)->startOfDay();
-        $endDateTime = Carbon::parse($endDate)->endOfDay();
+        $payments = $this->payments->list($filters['from'], $filters['to'], $filters['supplier_id'], $filters['sort']);
 
-        // Get paid invoices within the date range
-        $paidInvoices = Invoice::with('supplier')
-            ->where('payment_status', 'paid')
-            ->whereNotNull('payment_date')
-            ->whereBetween('payment_date', [$startDateTime, $endDateTime])
-            ->get();
+        $filename = 'supplier-payments-'
+            .($filters['supplier'] ? Str::slug($filters['supplier']->name).'-' : '')
+            .$filters['from']->toDateString().'-to-'.$filters['to']->toDateString().'.csv';
 
-        // Map to payment records
-        $payments = $paidInvoices->map(function ($invoice) {
-            return [
-                'date' => $invoice->payment_date,
-                'invoice_date' => $invoice->invoice_date,
-                'supplier_name' => $invoice->supplier->name ?? $invoice->supplier_name ?? 'Unknown',
-                'amount' => (float) $invoice->total_amount,
-                'type' => $this->formatPaymentMethod($invoice->payment_method),
-                'reference' => $invoice->payment_reference,
-                'invoice_number' => $invoice->invoice_number,
-            ];
-        });
-
-        // Apply sorting
-        $payments = match ($sort) {
-            'date_asc' => $payments->sortBy('date'),
-            'supplier_asc' => $payments->sortBy('supplier_name')->values(),
-            'supplier_desc' => $payments->sortByDesc('supplier_name')->values(),
-            default => $payments->sortByDesc('date'),
-        };
-
-        $filename = 'supplier-payments-'.$startDate.'-to-'.$endDate.'.csv';
-
-        $headers = [
-            'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
-        ];
-
-        $callback = function () use ($payments, $startDate, $endDate) {
+        return response()->streamDownload(function () use ($payments) {
             $file = fopen('php://output', 'w');
 
-            // Write header
-            fputcsv($file, ['Supplier Payments Report']);
-            fputcsv($file, ['Date Range: '.$startDate.' to '.$endDate]);
-            fputcsv($file, []); // Empty row
+            // Byte order mark, so Excel reads the euro sign and accents correctly.
+            fwrite($file, "\xEF\xBB\xBF");
 
-            // Column headers
-            fputcsv($file, ['Payment Date', 'Supplier', 'Amount', 'Payment Method', 'Reference', 'Invoice #', 'Invoice Date']);
-
-            $totalAmount = 0;
+            fputcsv($file, [
+                'Payment Date', 'Supplier', 'Payment Method', 'Payment Reference', 'Payment Total',
+                'Invoice Number', 'Supplier Invoice Ref', 'Invoice Date', 'Invoice Amount', 'Payment Notes',
+            ]);
 
             foreach ($payments as $payment) {
-                fputcsv($file, [
-                    $payment['date']->format('d/m/Y'),
-                    $payment['supplier_name'],
-                    number_format($payment['amount'], 2),
-                    $payment['type'],
-                    $payment['reference'] ?? '',
-                    $payment['invoice_number'] ?? '',
-                    $payment['invoice_date'] ? $payment['invoice_date']->format('d/m/Y') : '',
-                ]);
-
-                $totalAmount += $payment['amount'];
+                foreach ($payment->invoices as $invoice) {
+                    fputcsv($file, [
+                        $payment->payment_date->format('d/m/Y'),
+                        $payment->supplier_name,
+                        $payment->payment_method ? $payment->method_label : '',
+                        $payment->payment_reference ?? '',
+                        number_format($payment->total, 2, '.', ''),
+                        $invoice->invoice_number,
+                        $invoice->supplier_invoice_reference ?? '',
+                        $invoice->invoice_date?->format('d/m/Y') ?? '',
+                        number_format((float) $invoice->total_amount, 2, '.', ''),
+                        $payment->notes ?? '',
+                    ]);
+                }
             }
 
-            fputcsv($file, []); // Empty row
-            fputcsv($file, ['Summary']);
-            fputcsv($file, ['Total Payments:', '€'.number_format($totalAmount, 2)]);
-            fputcsv($file, ['Payment Count:', $payments->count()]);
-
             fclose($file);
-        };
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
 
-        return response()->stream($callback, 200, $headers);
+    /**
+     * @return array{from: Carbon, to: Carbon, supplier_id: ?int, supplier: ?AccountingSupplier, sort: string}
+     */
+    private function filters(Request $request): array
+    {
+        $validated = $request->validate([
+            'start_date' => 'nullable|date',
+            'end_date' => 'nullable|date',
+            'supplier_id' => 'nullable|integer',
+            'sort' => 'nullable|in:date_desc,date_asc,supplier_asc,supplier_desc',
+        ]);
+
+        // Default: last month and this month so far.
+        $from = isset($validated['start_date']) ? Carbon::parse($validated['start_date']) : now()->subMonthNoOverflow()->startOfMonth();
+        $to = isset($validated['end_date']) ? Carbon::parse($validated['end_date']) : now();
+
+        $supplier = isset($validated['supplier_id']) ? AccountingSupplier::find($validated['supplier_id']) : null;
+
+        return [
+            'from' => $from->startOfDay(),
+            'to' => $to->endOfDay(),
+            'supplier_id' => $supplier?->id,
+            'supplier' => $supplier,
+            'sort' => $validated['sort'] ?? 'date_desc',
+        ];
     }
 }

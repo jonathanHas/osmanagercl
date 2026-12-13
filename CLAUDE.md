@@ -165,6 +165,7 @@ For a complete list of all features with detailed descriptions, see **[Features 
 - Invoice Bulk Upload
 - Invoice Document Viewing
 - Invoice Payment Management
+- Supplier Payments (`/suppliers/payments`: one record per payment per supplier, the invoices it covered and its note, supplier filter, per-invoice CSV for the supplier; written only by `SupplierPaymentService`)
 - Bank Reconciliation (AI-powered)
 - Electricity (`/management/electricity`: bills read into one provider-neutral shape, arithmetic checks, kWh from meter readings, cost per kWh, per-meter cost split; managers and admins)
 - VAT Returns & Dashboard
@@ -182,6 +183,7 @@ For a complete list of all features with detailed descriptions, see **[Features 
 
 **Analytics & Reporting**
 - Sales Accounting Reports
+- Sales by Hour (section on `/management/sales-review`: pick days on a calendar, till takings inc. VAT per hour; managers and admins)
 - Supplier Sales (`/management/supplier-sales`: one supplier's products ranked by sales, weekly graph per product, steady strong sellers picked out; defaults to all Udea accounts; managers and admins)
 - Bank Statement Analysis
 - Cash Reconciliation / Till count (`/shop/till-count` and `/cash-reconciliation`: one form, PIN or password identifies the counter, stable `tills`, one variance formula in `TillCountService`)
@@ -266,7 +268,9 @@ php artisan optimize:clear     # Clear caches
 - **Christmas Orders**: [Christmas Orders](./docs/features/christmas-orders.md) - Order form catalogue (favourites + till products by section), units, totals and matching typed lines, hamper orders (service-owned hamper line, till prices, photo storage), how they are kept apart from everyday requests
 - **Order Comparison**: [Order Comparison & Difference Orders](./docs/features/order-management/order-comparison.md) - Comparing two orders, creating an order from the difference, or from lines picked off both
 - **Dynamis Pricing**: [Dynamis Invoice Pricing](./docs/features/dynamis-pricing.md) - PDF parser, guide RRP formula (PHP + mirrored in the office page's JS and the Shop screen's `dynamis-pricing.js`), box counts, `FruitVegPriceService` as the one F&V till price write
+- **Sales by Hour**: [Sales by Hour](./docs/features/sales-by-hour.md) - Calendar + hour grid on Sales Review, `HourlySalesService`, which payment types count as takings
 - **Supplier Sales**: [Supplier Sales](./docs/features/supplier-sales-analysis.md) - `SupplierSalesAnalysisService`, how steadiness / strong / trend are worked out, threshold constants, why weeks are bucketed in PHP
+- **Supplier Payments**: [Supplier Payments](./docs/features/supplier-payments.md) - `supplier_payments` + `invoices.supplier_payment_id`, `SupplierPaymentService` as the one writer, the observer that keeps other payment routes in step, how history was backfilled
 - **Electricity**: [Electricity](./docs/features/electricity.md) - Neutral bill shape, `FlogasBillParser` quirks, checks, how monthly kWh and cost are derived, adding a provider parser
 - **Udea Pallet Space**: [Udea Pallet Volumes](./docs/features/udea-pallet-volumes.md) - Basket-only data source, sync page, order-page pallet fill
 - **Features**: [Features Index](./docs/FEATURES_INDEX.md)

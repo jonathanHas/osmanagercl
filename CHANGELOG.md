@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **📊 Sales Review: sales by hour** (2026-12-13)
+  - New section on `/management/sales-review`: pick one or more days on a calendar (or Today, Yesterday, This week, Last week, Last 4 of today's weekday) and see till takings including VAT for each hour, one row per day, with day totals, an average row, and the busiest and quietest hour. Leaves out Kitchen/Coffee transfers, account payments and voucher redemptions. No migration. See `docs/features/sales-by-hour.md`.
+
+- **Supplier Payments** (`/suppliers/payments`): payments are now real records (`supplier_payments`), one per supplier per Mark as Paid action, showing the invoices each covered and its note. Filter by supplier, export a per-invoice CSV for the supplier. Marking paid from the invoice page no longer wipes the invoice's notes. See `docs/features/supplier-payments.md`.
 
 - **📋 Compare Orders: order the difference on a product in both orders** (2026-12-08)
   - In *In both, quantity changed*, a row where Order A orders more than Order B now has an **Order the difference** tick box (6 in A and 4 in B gives 2 units, rounded up to whole cases), and the column header has *Order all n where A is more*. Differences go into the same draft as lines picked from *Only in Order A* or anywhere else on the page: a normal order plus the top-up for Christmas in one go. See `docs/features/order-management/order-comparison.md`.

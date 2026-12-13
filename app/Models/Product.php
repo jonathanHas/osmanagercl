@@ -144,17 +144,6 @@ class Product extends Model
     }
 
     /**
-     * Scope a query to only include products in stock.
-     *
-     * @param  \Illuminate\Database\Eloquent\Builder  $query
-     * @return \Illuminate\Database\Eloquent\Builder
-     */
-    public function scopeInStock($query)
-    {
-        return $query->where('STOCKUNITS', '>', 0);
-    }
-
-    /**
      * Search products by name, code, reference, or supplier code.
      *
      * @param  \Illuminate\Database\Eloquent\Builder  $query

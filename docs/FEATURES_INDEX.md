@@ -757,6 +757,14 @@ Secure file management for invoice attachments with missing file detection.
 
 📖 [Invoice Attachments Documentation](./features/invoice-attachments-system.md)
 
+### Supplier Payments
+`/suppliers/payments` (Financial → Supplier Payments): each payment to a supplier with the invoices it covered and its note.
+- **Real payment records** (NEW! 2026-12-11): one `supplier_payments` row per supplier per Mark as Paid action; invoices link to it. Existing paid invoices were grouped into payments by the migration.
+- **Supplier and date filters**, totals by payment method
+- **CSV for the supplier**: one row per invoice with the payment's date, reference, total and note, to help them allocate what they received
+
+📖 [Supplier Payments Documentation](./features/supplier-payments.md)
+
 ### Invoice Payment Management System
 Comprehensive supplier payment management with bulk processing and status synchronization.
 - **Enhanced Payment Date Sorting**: Smart toggle between payment status and payment date sorting - click "Status/Paid On" column to sort by payment date (most recent first)
@@ -879,6 +887,15 @@ Complete invoice and supplier data migration from legacy OSAccounts system.
 ---
 
 ## Analytics & Reporting
+
+### Sales by Hour (NEW! 2026-12-13)
+Till takings including VAT per hour for hand-picked days, on Sales Review (`/management/sales-review`, admins and managers).
+- **Calendar**: click any days on or off, or use Today, Yesterday, This week, Last week, Last 4 of today's weekday
+- **Grid**: one row per day, one column per hour, darker for more taken, with day totals and an average row
+- **Headline figures**: takings, average per day, busiest and quietest hour
+- **Leaves out**: Kitchen/Coffee transfers, account payments and voucher redemptions
+
+📖 [Sales by Hour Documentation](./features/sales-by-hour.md)
 
 ### Supplier Sales (NEW! 2026-12-02)
 One supplier's products ranked by sales, with a weekly graph and consistency measures per product (`/management/supplier-sales`, admins and managers).

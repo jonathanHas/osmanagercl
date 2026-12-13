@@ -5,13 +5,16 @@ namespace App\Http\Controllers\Management;
 use App\Http\Controllers\Controller;
 use App\Models\StockTransferDaily;
 use App\Repositories\OptimizedSalesRepository;
+use App\Services\HourlySalesService;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class SalesReviewController extends Controller
 {
     public function __construct(
-        private OptimizedSalesRepository $salesRepository
+        private OptimizedSalesRepository $salesRepository,
+        private HourlySalesService $hourlySales
     ) {}
 
     public function index(Request $request)
@@ -67,6 +70,19 @@ class SalesReviewController extends Controller
             'transfers',
             'lastUpdated'
         ));
+    }
+
+    /**
+     * Till takings per hour for the days picked on the "Sales by hour" calendar.
+     */
+    public function hourly(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'dates' => ['required', 'array', 'min:1', 'max:'.HourlySalesService::MAX_DAYS],
+            'dates.*' => ['date_format:Y-m-d', 'before_or_equal:today'],
+        ]);
+
+        return response()->json($this->hourlySales->forDates($validated['dates']));
     }
 
     /**

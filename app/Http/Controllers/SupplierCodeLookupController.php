@@ -92,7 +92,7 @@ class SupplierCodeLookupController extends Controller
         // Load products with relationships
         $barcodes = $supplierLinks->pluck('Barcode')->unique()->toArray();
         $products = Product::whereIn('CODE', $barcodes)
-            ->with(['supplierLink', 'supplier', 'stocking'])
+            ->with(['supplierLink', 'supplier', 'stocking', 'stockCurrent'])
             ->get()
             ->keyBy('CODE');
 

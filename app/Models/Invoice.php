@@ -160,6 +160,14 @@ class Invoice extends Model
     }
 
     /**
+     * The payment that paid this invoice. Set only by SupplierPaymentService.
+     */
+    public function supplierPayment(): BelongsTo
+    {
+        return $this->belongsTo(SupplierPayment::class);
+    }
+
+    /**
      * Get the VAT return this invoice is assigned to.
      */
     public function vatReturn(): BelongsTo

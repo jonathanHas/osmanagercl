@@ -119,7 +119,7 @@
                                         $totalPeriodSales = array_sum($weekUnits);
                                         $avgWeeklySales = count($weekUnits) > 0 ? $totalPeriodSales / count($weekUnits) : 0;
                                         $peakWeeklySales = count($weekUnits) > 0 ? max($weekUnits) : 0;
-                                        $currentStock = $productModel ? (float)$productModel->STOCKUNITS : 0;
+                                        $currentStock = $productModel ? (float) $productModel->getCurrentStock() : 0;
                                     @endphp
                                     <tr class="hover:bg-gray-50 {{ !$isStocked ? 'bg-red-50/30' : '' }}" id="row-{{ $link->Barcode }}" style="height: 160px;">
                                         {{-- Image --}}
@@ -362,7 +362,7 @@
                         $weekLabelsChart = array_map(fn($w) => $w['label'] ?? '', $weeklyData);
                         $weekUnitsChart = array_map(fn($w) => round((float)($w['units'] ?? 0), 2), $weeklyData);
                         $avgWeeklyChart = count($weekUnitsChart) > 0 ? array_sum($weekUnitsChart) / count($weekUnitsChart) : 0;
-                        $currentStockChart = $productModel ? (float)$productModel->STOCKUNITS : 0;
+                        $currentStockChart = $productModel ? (float) $productModel->getCurrentStock() : 0;
                     @endphp
                     @if($productModel && !empty($weekLabelsChart))
                     (function() {

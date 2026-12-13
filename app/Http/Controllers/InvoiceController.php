@@ -9,6 +9,7 @@ use App\Models\InvoiceVatLine;
 use App\Models\VatRate;
 use App\Repositories\InvoiceRepository;
 use App\Rules\RepairablePdf;
+use App\Services\SupplierPaymentService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -617,14 +618,7 @@ class InvoiceController extends Controller
             'notes' => 'nullable|string|max:1000',
         ]);
 
-        $invoice->update([
-            'payment_status' => 'paid',
-            'payment_date' => $validated['payment_date'],
-            'payment_method' => $validated['payment_method'],
-            'payment_reference' => $validated['payment_reference'],
-            'notes' => $validated['notes'] ?? null,
-            'updated_by' => auth()->id(),
-        ]);
+        app(SupplierPaymentService::class)->record([$invoice], $validated, auth()->id());
 
         return back()->with('success', 'Invoice marked as paid.');
     }
@@ -644,39 +638,11 @@ class InvoiceController extends Controller
         ]);
 
         try {
-            DB::beginTransaction();
-
             $invoices = Invoice::whereIn('id', $validated['invoice_ids'])->get();
-            $updatedCount = 0;
+            $updatedCount = $invoices->where('payment_status', '!=', 'paid')->count();
 
-            foreach ($invoices as $invoice) {
-                // Only update if not already paid
-                if ($invoice->payment_status !== 'paid') {
-                    $newText = trim($validated['notes'] ?? '');
-                    $existing = trim($invoice->notes ?? '');
-
-                    if ($newText === '') {
-                        $finalNotes = $existing ?: null;
-                    } elseif ($existing === '') {
-                        $finalNotes = $newText;
-                    } else {
-                        $timestamp = now()->format('d/m/Y H:i');
-                        $finalNotes = $existing."\n[{$timestamp}] ".$newText;
-                    }
-
-                    $invoice->update([
-                        'payment_status' => 'paid',
-                        'payment_date' => $validated['payment_date'],
-                        'payment_method' => $validated['payment_method'],
-                        'payment_reference' => $validated['payment_reference'],
-                        'notes' => $finalNotes,
-                        'updated_by' => auth()->id(),
-                    ]);
-                    $updatedCount++;
-                }
-            }
-
-            DB::commit();
+            // One payment per supplier, carrying the note; see SupplierPaymentService.
+            app(SupplierPaymentService::class)->record($invoices, $validated, auth()->id());
 
             return response()->json([
                 'success' => true,
@@ -685,8 +651,6 @@ class InvoiceController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            DB::rollBack();
-
             return response()->json([
                 'success' => false,
                 'error' => 'Failed to mark invoices as paid: '.$e->getMessage(),

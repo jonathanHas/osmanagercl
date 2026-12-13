@@ -59,39 +59,6 @@ class SupplierRepository
     }
 
     /**
-     * Get supplier statistics.
-     */
-    public function getSupplierStatistics(string $supplierId): array
-    {
-        $products = $this->getSupplierProducts($supplierId);
-
-        $totalProducts = $products->count();
-        $totalValue = 0;
-        $averageMargin = 0;
-        $margins = [];
-
-        foreach ($products as $product) {
-            if ($product->supplierLink && $product->supplierLink->Cost > 0) {
-                $cost = $product->supplierLink->Cost;
-                $price = $product->PRICESELL;
-                $totalValue += $cost * ($product->STOCKUNITS ?? 0);
-                $margins[] = (($price - $cost) / $price) * 100;
-            }
-        }
-
-        if (count($margins) > 0) {
-            $averageMargin = array_sum($margins) / count($margins);
-        }
-
-        return [
-            'total_products' => $totalProducts,
-            'total_stock_value' => $totalValue,
-            'average_margin' => $averageMargin,
-            'products_with_cost' => count($margins),
-        ];
-    }
-
-    /**
      * Find products without supplier links.
      */
     public function getProductsWithoutSuppliers(int $perPage = 25): LengthAwarePaginator

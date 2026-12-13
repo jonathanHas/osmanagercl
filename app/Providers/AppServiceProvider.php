@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Models\InvoiceAttachment;
 use App\Models\Product;
+use App\Observers\InvoicePaymentObserver;
 use App\Observers\ProductObserver;
 use App\Services\BookStack\ScreenHelp;
 use App\Services\Shop\ShopDeviceService;
@@ -43,6 +44,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Keep kitchen ingredient profile costs in step with product cost prices
         Product::observe(ProductObserver::class);
+        \App\Models\Invoice::observe(InvoicePaymentObserver::class);
 
     }
 }

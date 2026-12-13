@@ -72,7 +72,7 @@ class ProductService
     public function getActiveProductsWithStock(): Collection
     {
         return Product::active()
-            ->inStock()
+            ->inCurrentStock()
             ->orderBy('name')
             ->get();
     }
