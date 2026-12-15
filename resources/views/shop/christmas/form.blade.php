@@ -12,6 +12,8 @@
     $payment = (string) ($value('payment_status') ?: CustomerRequest::PAYMENT_UNPAID);
 
     $hamper = $hamper ?? false;
+    // A sample hamper: the hamper form without a customer, a collection day or a count.
+    $sample = $sample ?? false;
 
     // The hamper form lists cheese; everything else in a hamper comes from the search.
     $sections = $hamper
@@ -25,8 +27,19 @@
         'count' => $value('hamper_count', 1) ?: 1,
         'budget' => $value('hamper_budget') === null ? '' : Line::formatQuantity($value('hamper_budget')),
     ] : [];
-    $noun = $hamper ? 'hamper order' : 'Christmas order';
-    $back = $order ? route('customer-requests.christmas.show', $order) : route('customer-requests.christmas.index');
+    $noun = $sample ? 'sample hamper' : ($hamper ? 'hamper order' : 'Christmas order');
+    $back = match (true) {
+        $sample && $order !== null => route('customer-requests.christmas.samples.show', $order),
+        $sample => route('customer-requests.christmas.samples.index'),
+        $order !== null => route('customer-requests.christmas.show', $order),
+        default => route('customer-requests.christmas.index'),
+    };
+    $action = match (true) {
+        $sample && $order !== null => route('customer-requests.christmas.samples.update', $order),
+        $sample => route('customer-requests.christmas.samples.store'),
+        $order !== null => route('customer-requests.christmas.update', $order),
+        default => route('customer-requests.christmas.store'),
+    };
 @endphp
 
 <x-shop-layout :title="($order ? 'Edit ' : 'New ').$noun" :back="$back">
@@ -44,7 +57,7 @@
         @endif
 
         <form method="POST" class="shop-stack"
-              action="{{ $order ? route('customer-requests.christmas.update', $order) : route('customer-requests.christmas.store') }}"
+              action="{{ $action }}"
               x-data="shopChristmasOrder(@js($catalogue), @js($seedLines), @js($categorySections), @js(Line::SECTION_LABELS), @js($options))"
               data-search-url="{{ route('api.products.search') }}"
               @submit="submitGuard($event)">
@@ -56,6 +69,31 @@
                 <input type="hidden" name="hamper" value="1">
             @endif
 
+            @if ($sample)
+                <section class="shop-card">
+                    <h2 class="shop-subtitle">Sample hamper</h2>
+
+                    <div class="shop-xmas-fields">
+                        <div class="shop-field">
+                            <label class="shop-field__label" for="customer_name">Name</label>
+                            <input class="shop-input" id="customer_name" name="customer_name" type="text"
+                                   value="{{ $value('customer_name') }}" maxlength="120" required autocomplete="off"
+                                   placeholder="e.g. Cheese lover's hamper" @keydown.enter.prevent>
+                        </div>
+                        <div class="shop-field">
+                            <label class="shop-field__label" for="hamper_budget">Price to aim for, in euro</label>
+                            <input class="shop-input" id="hamper_budget" name="hamper_budget" type="text" inputmode="decimal"
+                                   x-model="budget" placeholder="e.g. 50" autocomplete="off" @keydown.enter.prevent>
+                        </div>
+                    </div>
+
+                    <div class="shop-field">
+                        <label class="shop-field__label" for="notes">Notes</label>
+                        <textarea class="shop-input" id="notes" name="notes" rows="2" maxlength="2000"
+                                  placeholder="e.g. in the wicker basket, red ribbon">{{ $value('notes') }}</textarea>
+                    </div>
+                </section>
+            @else
             <section class="shop-card">
                 <h2 class="shop-subtitle">Customer</h2>
 
@@ -116,8 +154,9 @@
                     </div>
                 @endunless
             </section>
+            @endif
 
-            @if ($hamper)
+            @if ($hamper && ! $sample)
                 <section class="shop-card">
                     <h2 class="shop-subtitle">Hampers</h2>
 
@@ -145,7 +184,7 @@
             <div class="shop-xmas">
                 <section class="shop-card">
                     <div class="shop-between">
-                        <h2 class="shop-subtitle">{{ $hamper ? 'In each hamper' : 'Items' }}</h2>
+                        <h2 class="shop-subtitle">{{ $sample ? 'In the hamper' : ($hamper ? 'In each hamper' : 'Items') }}</h2>
                         <div class="shop-seg" role="group" aria-label="Section">
                             @foreach ($sections as $key => $label)
                                 <button class="shop-seg__opt" type="button"
@@ -238,13 +277,13 @@
                 </section>
 
                 <section class="shop-card shop-xmas__order">
-                    <h2 class="shop-group-title">{{ $hamper ? 'In each hamper' : 'On this order' }} <small x-text="lines.length"></small></h2>
+                    <h2 class="shop-group-title">{{ $sample ? 'In the hamper' : ($hamper ? 'In each hamper' : 'On this order') }} <small x-text="lines.length"></small></h2>
                     @if ($hamper)
                         <div class="shop-ledger" x-show="lines.length || budgetValue" x-cloak>
-                            <div class="shop-ledger__line"><span>Contents of one hamper</span><span x-text="money(contentsValue)"></span></div>
-                            <div class="shop-ledger__line" x-show="budgetValue"><span>Budget</span><span x-text="money(budgetValue)"></span></div>
+                            <div class="shop-ledger__line"><span>{{ $sample ? 'Contents' : 'Contents of one hamper' }}</span><span x-text="money(contentsValue)"></span></div>
+                            <div class="shop-ledger__line" x-show="budgetValue"><span>{{ $sample ? 'Price to aim for' : 'Budget' }}</span><span x-text="money(budgetValue)"></span></div>
                             <div class="shop-ledger__line is-total" x-show="budgetValue" :class="budgetLeft < 0 && 'shop-xmas-over'">
-                                <span x-text="budgetLeft < 0 ? 'Over budget by' : 'Left to fill'"></span>
+                                <span x-text="budgetLeft < 0 ? '{{ $sample ? 'Over by' : 'Over budget by' }}' : 'Left to fill'"></span>
                                 <span x-text="money(Math.abs(budgetLeft))"></span>
                             </div>
                             <div class="shop-ledger__line" x-show="hamperCountValue > 1">
@@ -256,7 +295,7 @@
                             <x-shop.icon name="info" size="sm" />
                             <span x-text="unpriced === 1 ? '1 line has no till price, so it is not in the total.' : `${unpriced} lines have no till price, so they are not in the total.`"></span>
                         </p>
-                        <p class="shop-meta" x-show="! lines.length">Type a weight beside a cheese, or search for a product, to add it. A note on its own is enough to save the order.</p>
+                        <p class="shop-meta" x-show="! lines.length">Type a weight beside a cheese, or search for a product, to add it. {{ $sample ? '' : 'A note on its own is enough to save the order.' }}</p>
                     @else
                             <p class="shop-meta" x-show="! lines.length">Type a quantity beside an item to add it.</p>
                     @endif
@@ -299,7 +338,7 @@
                 <a class="shop-btn shop-btn--secondary shop-btn--lg" href="{{ $back }}">Cancel</a>
                 <button class="shop-btn shop-btn--primary shop-btn--lg" type="submit">
                     <x-shop.icon name="check" />
-                    Save order
+                    {{ $sample ? 'Save sample' : 'Save order' }}
                 </button>
             </div>
         </form>

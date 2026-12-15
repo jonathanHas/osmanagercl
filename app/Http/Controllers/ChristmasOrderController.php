@@ -8,6 +8,7 @@ use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
 use App\Services\ChristmasOrderService;
 use App\Services\CustomerRequestService;
+use App\Services\Till\TillPinService;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,14 +28,18 @@ class ChristmasOrderController extends Controller
     public function __construct(
         private ChristmasOrderService $service,
         private CustomerRequestService $requests,
+        private TillPinService $till,
     ) {}
 
     public function index(Request $request): View
     {
         $collected = $request->query('show') === 'collected';
 
+        $days = $this->service->ordersByDay($collected);
+
         return view('shop.christmas.index', [
-            'days' => $this->service->ordersByDay($collected),
+            'days' => $days,
+            'tillStates' => $this->till->orderStates($days->flatten(1)),
             'collected' => $collected,
             'openCount' => $this->service->openCount(),
             'canEditFavourites' => $this->canEditFavourites($request),
@@ -79,7 +84,7 @@ class ChristmasOrderController extends Controller
      */
     public function storePhoto(Request $request, CustomerRequest $order): RedirectResponse
     {
-        abort_unless($order->isHamperOrder(), 404);
+        abort_unless($order->isHamper(), 404);
 
         $rule = ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:25600'];
 
@@ -105,7 +110,7 @@ class ChristmasOrderController extends Controller
 
     public function photo(CustomerRequest $order): Response
     {
-        abort_unless($order->isHamperOrder() && $order->hamper_photo_path !== null, 404);
+        abort_unless($order->isHamper() && $order->hamper_photo_path !== null, 404);
         abort_unless(Storage::disk('local')->exists($order->hamper_photo_path), 404);
 
         // The path changes with every upload, so the browser may keep a copy.
@@ -117,7 +122,7 @@ class ChristmasOrderController extends Controller
 
     public function removePhoto(CustomerRequest $order): RedirectResponse
     {
-        abort_unless($order->isHamperOrder(), 404);
+        abort_unless($order->isHamper(), 404);
 
         $this->service->removeHamperPhoto($order);
 
@@ -149,8 +154,12 @@ class ChristmasOrderController extends Controller
 
         $order->load(['items', 'creator']);
 
+        // Looks for the sale first, so "Paid" on the page is already up to date.
+        $till = $order->isHamperOrder() ? $this->till->card($order) : null;
+
         return view('shop.christmas.show', [
             'order' => $order,
+            'till' => $till,
             'images' => $this->service->imageUrls($order->items->pluck('product_code')->all()),
             'sections' => $order->items->groupBy(fn (CustomerRequestItem $item) => array_key_exists((string) $item->section, CustomerRequestItem::SECTION_LABELS)
                 ? $item->section
@@ -308,53 +317,11 @@ class ChristmasOrderController extends Controller
     }
 
     /**
-     * Lines to seed the form with: a bounced submission's old input wins, then
-     * the order's own lines.
-     *
      * @return list<array<string, mixed>>
      */
     private function seedLines(?CustomerRequest $order): array
     {
-        $old = old('items');
-
-        if (is_array($old)) {
-            $urls = $this->service->imageUrls(array_column($old, 'product_code'));
-
-            return array_values(array_map(fn ($line) => [
-                'image_url' => $urls[$line['product_code'] ?? ''] ?? null,
-                'unit_price' => null,
-                'id' => $line['id'] ?? null,
-                'product_code' => $line['product_code'] ?? null,
-                'product_name' => $line['product_name'] ?? null,
-                'description' => $line['description'] ?? '',
-                'quantity' => $line['quantity'] ?? '',
-                'unit' => $line['unit'] ?? CustomerRequestItem::UNIT_UNIT,
-                'section' => $line['section'] ?? null,
-                'notes' => $line['notes'] ?? '',
-            ], $old));
-        }
-
-        if ($order === null) {
-            return [];
-        }
-
-        $urls = $this->service->imageUrls($order->items->pluck('product_code')->all());
-
-        return $order->items
-            // The line for the hampers themselves is the service's, not the form's.
-            ->reject(fn (CustomerRequestItem $line) => $line->section === CustomerRequestItem::SECTION_HAMPER)
-            ->map(fn (CustomerRequestItem $line) => [
-                'image_url' => $urls[$line->product_code ?? ''] ?? null,
-                'unit_price' => $line->unit_price !== null ? (float) $line->unit_price : null,
-                'id' => $line->id,
-                'product_code' => $line->product_code,
-                'product_name' => $line->product_name,
-                'description' => $line->description,
-                'quantity' => CustomerRequestItem::formatQuantity($line->quantity),
-                'unit' => $line->unit,
-                'section' => $line->section,
-                'notes' => $line->notes ?? '',
-            ])->values()->all();
+        return $this->service->formLines($order);
     }
 
     /**

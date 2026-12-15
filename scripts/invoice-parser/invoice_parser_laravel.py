@@ -23,7 +23,7 @@ from parsers import (
     mossfield, slievebloom, garryhinch, oxigen, kellys, udea, breadelicious,
     kleepaper, ardu, vico, loughboora, coolnagrower, merrymill, flogas,
     oldyard_organics, amazon, ecobike, dunany_flour, beechlawn, mentons, kilbeggan,
-    hetzner, bean2cup, meadow_moss, berlin_packaging, sonett, glennon,
+    hetzner, bean2cup, meadow_moss, berlin_packaging, sonett, glennon, oak_oat_farm,
     default_parser
 )
 
@@ -109,6 +109,8 @@ def detect_supplier(text):
         return berlin_packaging, "Berlin Packaging Ltd"
     elif "SEAN GLENNON" in upper_text or "GLENNONSCC.IE" in upper_text:
         return glennon, "Sean Glennon & Sons"
+    elif "OAK & OAT FARM" in upper_text or "OAK AND OAT FARM" in upper_text:
+        return oak_oat_farm, "Oak & Oat Farm"
     # Wholesalers (Udea, Independent, Dynamis) list Sonett products by name, so match the
     # Irish distributor's own letterhead and email rather than the brand, and check it last.
     elif "SONETT IRELAND" in upper_text or "SONETTIRELAND@" in upper_text:

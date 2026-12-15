@@ -52,9 +52,18 @@ class CustomerRequest extends Model
      */
     public const TYPE_CHRISTMAS = 'christmas';
 
+    /**
+     * A sample hamper made up from shop stock to sell off the shelf: a name,
+     * contents and a photo, no customer. It is neither `general` nor
+     * `christmas`, so every list, total and count that filters on those leaves
+     * it out; it has its own screens under customer-requests/christmas/samples.
+     */
+    public const TYPE_HAMPER_SAMPLE = 'hamper_sample';
+
     public const TYPES = [
         self::TYPE_GENERAL,
         self::TYPE_CHRISTMAS,
+        self::TYPE_HAMPER_SAMPLE,
     ];
 
     public const PAYMENT_UNPAID = 'unpaid';
@@ -108,6 +117,12 @@ class CustomerRequest extends Model
     public function items(): HasMany
     {
         return $this->hasMany(CustomerRequestItem::class)->orderBy('position')->orderBy('id');
+    }
+
+    /** Tickets sent to the till's pinned list for this order, newest first. */
+    public function tillPins(): HasMany
+    {
+        return $this->hasMany(TillPin::class)->orderByDesc('id');
     }
 
     public function creator(): BelongsTo
@@ -173,6 +188,17 @@ class CustomerRequest extends Model
     public function isHamperOrder(): bool
     {
         return $this->isChristmas() && $this->hamper_count !== null;
+    }
+
+    public function isHamperSample(): bool
+    {
+        return $this->type === self::TYPE_HAMPER_SAMPLE;
+    }
+
+    /** A customer's hamper order or a sample hamper: contents priced from the till, and a photo. */
+    public function isHamper(): bool
+    {
+        return $this->isHamperOrder() || $this->isHamperSample();
     }
 
     /** "3 hampers · €60 each", or just the count when no budget was given. */
@@ -244,6 +270,11 @@ class CustomerRequest extends Model
     public function scopeChristmas(Builder $query): Builder
     {
         return $query->where($query->qualifyColumn('type'), self::TYPE_CHRISTMAS);
+    }
+
+    public function scopeHamperSamples(Builder $query): Builder
+    {
+        return $query->where($query->qualifyColumn('type'), self::TYPE_HAMPER_SAMPLE);
     }
 
     /**

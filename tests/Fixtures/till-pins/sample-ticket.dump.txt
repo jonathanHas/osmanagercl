@@ -1,0 +1,16 @@
+id=0f8fad5b-d9cb-469f-a165-70867728950e
+type=0 number=0
+date=1797336000000
+customer=null
+properties={}
+lines=2
+line 0 ticket=0f8fad5b-d9cb-469f-a165-70867728950e product=05b88ee4-3e91-466d-8586-54b2645bee18 attset=null multiply=0.35 price=45.9 name=Comté JuraFlore €
+  tax id=000 name=Tax Zero cat=000 custcat=null parent=null rate=0.0 cascade=false order=null
+  attributes={osm.pin=0f8fad5b-d9cb-469f-a165-70867728950e; product.name=Comté JuraFlore €; product.taxcategoryid=000; }
+  value=16.064999999999998
+line 1 ticket=0f8fad5b-d9cb-469f-a165-70867728950e product=p-2 attset=null multiply=2.0 price=4.0650406504065 name=Chutney
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=1
+  attributes={product.name=Chutney; product.taxcategoryid=002; }
+  value=9.99999999999999
+total=26.064999999999987
+name=(12:00 0)

@@ -1,5 +1,6 @@
 @php
     use App\Models\CustomerRequest;
+    use App\Models\TillPin;
 
     $stateTone = [
         'new' => ['shop-pill--muted', 'To pack'],
@@ -30,6 +31,10 @@
                 <a class="shop-btn shop-btn--secondary" href="{{ route('customer-requests.christmas.hampers') }}">
                     <x-shop.icon name="camera" />
                     Hamper photos
+                </a>
+                <a class="shop-btn shop-btn--secondary" href="{{ route('customer-requests.christmas.samples.index') }}">
+                    <x-shop.icon name="gift" />
+                    Sample hampers
                 </a>
                 @if ($canEditFavourites)
                     <a class="shop-btn shop-btn--secondary" href="{{ route('customer-requests.christmas.favourites') }}">
@@ -72,6 +77,9 @@
                             <div class="shop-inline">
                                 @if ($order->isHamperOrder())
                                     <span class="shop-pill shop-pill--sage"><x-shop.icon name="gift" size="sm" />{{ $order->hamperLabel() }}</span>
+                                @endif
+                                @if (in_array($tillStates[$order->id] ?? null, [TillPin::STATE_PINNED, TillPin::STATE_OPEN], true))
+                                    <span class="shop-pill shop-pill--sage">{{ TillPin::STATE_LABELS[$tillStates[$order->id]] }}</span>
                                 @endif
                                 <span class="shop-pill {{ $order->isPaid() ? 'shop-pill--ok' : 'shop-pill--warn' }}">{{ $order->paymentLabel() }}</span>
                                 <span class="shop-pill {{ $stateTone[$state][0] }}">{{ $stateTone[$state][1] }}</span>

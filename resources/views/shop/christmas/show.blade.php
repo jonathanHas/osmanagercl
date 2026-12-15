@@ -172,6 +172,10 @@
             </section>
         @endif
 
+        @if ($till !== null)
+            @include('shop.christmas.partials.till-card', ['order' => $order, 'till' => $till])
+        @endif
+
         <div class="shop-actions" x-data="{ sure: false }">
             <button class="shop-btn shop-btn--secondary shop-btn--lg" type="button" @click="window.print()">
                 <x-shop.icon name="printer" />

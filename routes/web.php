@@ -35,10 +35,12 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SalesImportController;
+use App\Http\Controllers\SampleHamperController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\StockCheckReviewController;
 use App\Http\Controllers\StockingController;
 use App\Http\Controllers\TestScraperController;
+use App\Http\Controllers\TillPinController;
 use App\Http\Controllers\TillProductBrowserController;
 use App\Http\Controllers\UdeaDiagnosticsController;
 use App\Http\Controllers\UiModeController;
@@ -1328,6 +1330,27 @@ Route::middleware('auth')->group(function () {
                     Route::get('/favourites', [ChristmasOrderController::class, 'favourites'])->name('favourites');
                     Route::put('/favourites', [ChristmasOrderController::class, 'saveFavourites'])->name('favourites.save');
                 });
+                // Sample hampers: made up from the shop to sell as they stand (type `hamper_sample`).
+                Route::prefix('samples')->name('samples.')->group(function () {
+                    Route::get('/', [SampleHamperController::class, 'index'])->name('index');
+                    Route::get('/create', [SampleHamperController::class, 'create'])->name('create');
+                    Route::post('/', [SampleHamperController::class, 'store'])->name('store');
+                    Route::get('/{order}', [SampleHamperController::class, 'show'])
+                        ->whereNumber('order')->name('show');
+                    Route::get('/{order}/edit', [SampleHamperController::class, 'edit'])
+                        ->whereNumber('order')->name('edit');
+                    Route::put('/{order}', [SampleHamperController::class, 'update'])
+                        ->whereNumber('order')->name('update');
+                    Route::post('/{order}/retire', [SampleHamperController::class, 'retire'])
+                        ->whereNumber('order')->name('retire');
+                });
+                // A hamper order or sample hamper as a ticket on the till's pinned list.
+                Route::post('/{order}/till', [TillPinController::class, 'push'])
+                    ->whereNumber('order')->name('till.push');
+                Route::put('/till/{pin}', [TillPinController::class, 'refresh'])
+                    ->whereNumber('pin')->name('till.refresh');
+                Route::delete('/till/{pin}', [TillPinController::class, 'remove'])
+                    ->whereNumber('pin')->name('till.remove');
                 Route::get('/{order}', [ChristmasOrderController::class, 'show'])
                     ->whereNumber('order')->name('show');
                 Route::get('/{order}/edit', [ChristmasOrderController::class, 'edit'])

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Customer orders taken ahead for Christmas and collected on a set day: fruit, veg and cheese (hampers are planned on the same order record). Replaces the yearly spreadsheet, where an order's contents were free text and nobody could see a total per item.
+Customer orders taken ahead for Christmas and collected on a set day: fruit, veg, cheese and hampers. Replaces the yearly spreadsheet, where an order's contents were free text and nobody could see a total per item.
 
 An order is a customer request of type `christmas`. It is kept off the everyday requests board and has its own screens under `/customer-requests/christmas`:
 
@@ -40,6 +40,12 @@ A hamper order is a Christmas order with `hamper_count` set (`CustomerRequest::i
 - **Totals**: a hamper order's content lines are multiplied by the number of hampers; the hamper line itself is left out.
 - **Photo**: on the order's page, "Take a photo" (opens the camera on a phone or tablet) or "Choose a picture". `storeHamperPhoto()` turns it upright from EXIF, shrinks it to 1600 px and saves it as a JPEG under `storage/app/private/christmas-hampers/` (local disk, so it is in the nightly backup); a new photo replaces the old file. Served through `customer-requests.christmas.photo`, behind the same permission as the order.
 - **Hamper photos** (`/customer-requests/christmas/hampers`): every photographed hamper, newest first and across years, with the customer, budget, contents value and note, linking to the order.
+
+- **Till**: with `TILL_PINS_ENABLED` on, the order's page has a Till card that sends the order to the till's pinned tickets, and marks it paid once the ticket is cashed out. See [Till Pinned Tickets](./till-pinned-tickets.md).
+
+## Sample hampers
+
+Hampers made up from the shop to sell as they stand (`/customer-requests/christmas/samples`): requests of type `hamper_sample`, on the same form without the customer block, sent to the till each time one sells. They are not Christmas orders and appear on none of the screens above. See [Till Pinned Tickets](./till-pinned-tickets.md#sample-hampers).
 
 ## Totals and matching
 
@@ -92,4 +98,3 @@ Line statuses are the everyday request's, used as **pending** (to pack) → **pu
 
 - No prices or order values.
 - Totals do not convert between units (a bag has no set weight).
-- Hampers are not built yet; the `section` column and the order record are ready for them.

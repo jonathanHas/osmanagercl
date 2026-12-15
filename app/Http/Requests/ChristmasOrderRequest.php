@@ -34,7 +34,8 @@ class ChristmasOrderRequest extends FormRequest
             'customer_phone' => ['nullable', 'required_if:contact_method,whatsapp,text', 'string', 'max:40'],
             'customer_email' => ['nullable', 'required_if:contact_method,email', 'email', 'max:160'],
             'contact_method' => ['nullable', Rule::in(CustomerRequest::CONTACT_METHODS)],
-            'wanted_on' => ['required', 'date'],
+            // A sample hamper has no customer and no collection day.
+            'wanted_on' => [$this->isSample() ? 'nullable' : 'required', 'date'],
             'collection_slot' => ['nullable', 'string', 'max:40'],
             'payment_status' => ['nullable', Rule::in(array_keys(CustomerRequest::PAYMENT_LABELS))],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -63,7 +64,7 @@ class ChristmasOrderRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'customer_name.required' => 'A customer name is required.',
+            'customer_name.required' => $this->isSample() ? 'Give the sample hamper a name.' : 'A customer name is required.',
             'customer_phone.required_if' => 'A phone number is needed to contact them by WhatsApp or text.',
             'customer_email.required_if' => 'An email address is needed to contact them by email.',
             'customer_email.email' => 'That email address does not look right.',
@@ -85,16 +86,26 @@ class ChristmasOrderRequest extends FormRequest
         ];
     }
 
-    /** Posted from the hamper form, or an edit of an order that is already one. */
+    /** Posted from the hamper form, or an edit of an order that is already one; a sample hamper always is. */
     public function isHamper(): bool
     {
-        return $this->boolean('hamper') || (bool) $this->route('order')?->isHamperOrder();
+        return $this->isSample() || $this->boolean('hamper') || (bool) $this->route('order')?->isHamperOrder();
+    }
+
+    /** The sample hamper screens post here too: a name and contents, nothing about a customer. */
+    public function isSample(): bool
+    {
+        return $this->routeIs('customer-requests.christmas.samples.*');
     }
 
     protected function prepareForValidation(): void
     {
         if (is_string($this->input('hamper_budget'))) {
             $this->merge(['hamper_budget' => str_replace(['€', ','], ['', '.'], trim($this->input('hamper_budget')))]);
+        }
+
+        if ($this->isSample()) {
+            $this->merge(['hamper_count' => 1]);
         }
 
         $items = $this->input('items');
@@ -143,6 +154,15 @@ class ChristmasOrderRequest extends FormRequest
         $data = Arr::only($this->validated(), [
             'customer_name', 'customer_phone', 'customer_email', 'contact_method', 'wanted_on', 'notes',
         ]);
+
+        if ($this->isSample()) {
+            return [
+                'customer_name' => $data['customer_name'],
+                'notes' => $data['notes'] ?? null,
+                'hamper_count' => 1,
+                'hamper_budget' => $this->validated('hamper_budget'),
+            ];
+        }
 
         // Always present, so clearing the slot on an edit clears it in the order.
         $data['collection_slot'] = $this->validated('collection_slot');

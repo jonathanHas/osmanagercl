@@ -159,7 +159,10 @@ class CustomerRequestController extends Controller
 
     public function show(CustomerRequest $customerRequest, ReceivingService $receiving): View|RedirectResponse
     {
-        // A Christmas order has its own packing sheet.
+        // A Christmas order has its own packing sheet, a sample hamper its own page.
+        if ($customerRequest->isHamperSample()) {
+            return redirect()->route('customer-requests.christmas.samples.show', $customerRequest);
+        }
         if ($customerRequest->isChristmas()) {
             return redirect()->route('customer-requests.christmas.show', $customerRequest);
         }
@@ -207,6 +210,9 @@ class CustomerRequestController extends Controller
 
     public function edit(CustomerRequest $customerRequest): View|RedirectResponse
     {
+        if ($customerRequest->isHamperSample()) {
+            return redirect()->route('customer-requests.christmas.samples.edit', $customerRequest);
+        }
         if ($customerRequest->isChristmas()) {
             return redirect()->route('customer-requests.christmas.edit', $customerRequest);
         }

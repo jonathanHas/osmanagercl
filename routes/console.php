@@ -88,6 +88,15 @@ Schedule::command('vouchers:sync-till --scheduled')
     ->onOneServer()
     ->withoutOverlapping(5);
 
+// Hamper tickets sent to the till's pinned list: once one has been opened at a
+// till, look for its sale and mark the order paid. Reads the till only, and
+// only while a sent ticket is unaccounted for; the order's own page runs the
+// same check when it is opened. See docs/features/till-pinned-tickets.md.
+Schedule::command('till:sync-pins')
+    ->everyFiveMinutes()
+    ->onOneServer()
+    ->withoutOverlapping(5);
+
 // Nightly backup (spatie/laravel-backup, config/backup.php) of the mysql
 // database and the application files to the `backups` disk. Prune first so
 // tonight's archive is not the one that trips the storage ceiling; monitor

@@ -180,6 +180,7 @@ For a complete list of all features with detailed descriptions, see **[Features 
 - Statements, Aged Debtors & Emailed Statements
 - Customer Requests (pre-orders / sourcing asks, public shop-floor board, put-aside flag on deliveries)
 - Christmas Orders (`/customer-requests/christmas`: fruit, veg and cheese order form, hamper orders priced from the till with a photo of the finished hamper, totals per item across orders, packing sheets; requests of type `christmas`, kept off the everyday board)
+- Hampers to the till (Till card on a hamper order and Sample hampers at `/customer-requests/christmas/samples`: the contents go on the till's pinned tickets as a ready-made ticket, the sale is found afterwards and the order marked paid; off until `TILL_PINS_ENABLED`)
 
 **Analytics & Reporting**
 - Sales Accounting Reports
@@ -266,6 +267,7 @@ php artisan optimize:clear     # Clear caches
 - **Staff Procedures**: [Staff Procedures (SOPs) from BookStack](./docs/features/sops-bookstack.md) - Help button per screen, `screen` tag, caching, image proxy, owner setup in BookStack
 - **Customer Requests**: [Customer Requests](./docs/features/customer-requests.md) - Public board, login-gated writes, line status lifecycle, delivery put-aside flag
 - **Christmas Orders**: [Christmas Orders](./docs/features/christmas-orders.md) - Order form catalogue (favourites + till products by section), units, totals and matching typed lines, hamper orders (service-owned hamper line, till prices, photo storage), how they are kept apart from everyday requests
+- **Till Pinned Tickets**: [Till Pinned Tickets](./docs/features/till-pinned-tickets.md) - `TillPinService` as the one writer of POS `SHAREDTICKETS`, the Java ticket format written by `SharedTicketEncoder` (uniCenta 3.91.3 only) and how it is checked against the real classes, `osm.pin` line stamp and sale detection, sample hampers (type `hamper_sample`)
 - **Order Comparison**: [Order Comparison & Difference Orders](./docs/features/order-management/order-comparison.md) - Comparing two orders, creating an order from the difference, or from lines picked off both
 - **Dynamis Pricing**: [Dynamis Invoice Pricing](./docs/features/dynamis-pricing.md) - PDF parser, guide RRP formula (PHP + mirrored in the office page's JS and the Shop screen's `dynamis-pricing.js`), box counts, `FruitVegPriceService` as the one F&V till price write
 - **Sales by Hour**: [Sales by Hour](./docs/features/sales-by-hour.md) - Calendar + hour grid on Sales Review, `HourlySalesService`, which payment types count as takings

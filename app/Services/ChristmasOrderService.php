@@ -186,6 +186,56 @@ class ChristmasOrderService
     }
 
     /**
+     * Lines to seed the form with: a bounced submission's old input wins, then
+     * the order's own lines.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function formLines(?CustomerRequest $order): array
+    {
+        $old = old('items');
+
+        if (is_array($old)) {
+            $urls = $this->imageUrls(array_column($old, 'product_code'));
+
+            return array_values(array_map(fn ($line) => [
+                'image_url' => $urls[$line['product_code'] ?? ''] ?? null,
+                'unit_price' => null,
+                'id' => $line['id'] ?? null,
+                'product_code' => $line['product_code'] ?? null,
+                'product_name' => $line['product_name'] ?? null,
+                'description' => $line['description'] ?? '',
+                'quantity' => $line['quantity'] ?? '',
+                'unit' => $line['unit'] ?? CustomerRequestItem::UNIT_UNIT,
+                'section' => $line['section'] ?? null,
+                'notes' => $line['notes'] ?? '',
+            ], $old));
+        }
+
+        if ($order === null) {
+            return [];
+        }
+
+        $urls = $this->imageUrls($order->items->pluck('product_code')->all());
+
+        return $order->items
+            // The line for the hampers themselves is the service's, not the form's.
+            ->reject(fn (CustomerRequestItem $line) => $line->section === CustomerRequestItem::SECTION_HAMPER)
+            ->map(fn (CustomerRequestItem $line) => [
+                'image_url' => $urls[$line->product_code ?? ''] ?? null,
+                'unit_price' => $line->unit_price !== null ? (float) $line->unit_price : null,
+                'id' => $line->id,
+                'product_code' => $line->product_code,
+                'product_name' => $line->product_name,
+                'description' => $line->description,
+                'quantity' => CustomerRequestItem::formatQuantity($line->quantity),
+                'unit' => $line->unit,
+                'section' => $line->section,
+                'notes' => $line->notes ?? '',
+            ])->values()->all();
+    }
+
+    /**
      * @param  array<string, mixed>  $data
      * @param  array<int, array<string, mixed>>  $items
      */
@@ -196,6 +246,30 @@ class ChristmasOrderService
             $this->hamperLines($data, $items, null),
             $user
         );
+    }
+
+    /**
+     * A sample hamper: one hamper made up from the shop to sell as it stands.
+     * Its name is kept where an order keeps the customer's.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<int, array<string, mixed>>  $items
+     */
+    public function createSample(array $data, array $items, User $user): CustomerRequest
+    {
+        $data = ['type' => CustomerRequest::TYPE_HAMPER_SAMPLE, 'hamper_count' => 1] + $data;
+
+        return $this->requests->create($data, $this->hamperLines($data, $items, null), $user);
+    }
+
+    /**
+     * Sample hampers still on the go, newest first, with what has been sent to the till.
+     *
+     * @return Collection<int, CustomerRequest>
+     */
+    public function sampleHampers(): Collection
+    {
+        return CustomerRequest::hamperSamples()->open()->with(['items', 'tillPins'])->orderByDesc('id')->get();
     }
 
     /**
@@ -359,7 +433,9 @@ class ChristmasOrderService
     public function update(CustomerRequest $order, array $data, array $items, User $user): CustomerRequest
     {
         // A hamper order stays one, and a fruit and veg order never becomes one.
-        if ($order->isHamperOrder()) {
+        if ($order->isHamperSample()) {
+            $data['hamper_count'] = 1;
+        } elseif ($order->isHamperOrder()) {
             $data['hamper_count'] = max(1, (int) ($data['hamper_count'] ?? $order->hamper_count));
         } else {
             unset($data['hamper_count'], $data['hamper_budget']);

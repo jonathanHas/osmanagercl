@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **🎁 Hampers: send to the till, and sample hampers** (2026-12-15)
+  - A hamper order has a new **Till** card: **Send to till** puts the order on the till's pinned tickets as a ready-made ticket at today's till prices (contents × number of hampers, € worth turned into a weight, bottle deposits added). Staff open it at any till, correct the weights and take payment; nothing is scanned. **Update on till** when the order changes, **Remove from till** to take it back. Typed lines with no till product are listed as "add at the till".
+  - Once the ticket is paid, OS Manager finds the sale and marks the order Paid cash or Paid card, with the receipt number on the card. Checked when the order is opened and every five minutes (`till:sync-pins`).
+  - New **Sample hampers** (`/customer-requests/christmas/samples`, button on Christmas orders): make up a hamper from the shop with a name, contents and a photo, and press **Send one to the till** each time one sells, so the stock stays right without scanning the contents. Kept out of the orders list, totals, the requests board and Receiving.
+  - Off until `TILL_PINS_ENABLED=true`: the ticket is written in uniCenta 3.91.3's own format and should be tried once on a real till first. Migration `2026_12_15_000001`. See `docs/features/till-pinned-tickets.md`.
 - **📊 Sales Review: sales by hour** (2026-12-13)
   - New section on `/management/sales-review`: pick one or more days on a calendar (or Today, Yesterday, This week, Last week, Last 4 of today's weekday) and see till takings including VAT for each hour, one row per day, with day totals, an average row, and the busiest and quietest hour. Leaves out Kitchen/Coffee transfers, account payments and voucher redemptions. No migration. See `docs/features/sales-by-hour.md`.
 

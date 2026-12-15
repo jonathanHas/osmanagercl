@@ -630,7 +630,11 @@ Pre-orders and "please source this" asks, moved out of the spreadsheet into a bo
 
 - **Hamper orders**: separate form (count, budget each, what the customer wants, cheese by kg and any product, priced from the till against the budget), photo of the finished hamper, Hamper photos gallery
 
+- **Send to till** (NEW! 2026-12-15): a hamper order goes on the till's pinned tickets as a ready-made ticket; the sale is found afterwards and the order marked paid
+- **Sample hampers** (NEW! 2026-12-15): `/customer-requests/christmas/samples`, hampers made up from the shop, sent to the till each time one sells
+
 📖 [Christmas Orders Documentation](./features/christmas-orders.md)
+📖 [Till Pinned Tickets Documentation](./features/till-pinned-tickets.md)
 
 ### Customer Statements (NEW! 2026-09-05, Updated 2026-09-07)
 Statements of account for customers — on screen, on paper, as a PDF, by email, plus an aged-debtors report.

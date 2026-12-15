@@ -1041,6 +1041,41 @@ Points that matter:
   Credit notes are detected by a negative total or the words `CREDIT NOTE`, but no real credit
   note has been seen yet.
 
+### Oak & Oat Farm Invoice Parser
+
+`scripts/invoice-parser/parsers/oak_oat_farm.py` handles Oak & Oat Farm (Rahan, Tullamore) —
+organic eggs, several deliveries billed on one invoice. Written from one sample, invoice 010 of
+14/12/2026 (a wkhtmltopdf PDF with a text layer, no OCR needed).
+
+| | |
+|---|---|
+| Date | `Issue date: 14/12/2026`, sharing an extracted line with the Bill To address; `Due date:` is on the next line |
+| Invoice number | `Invoice No.: 010` — a bare sequence number, again sharing a line with the Bill To address |
+| Line columns | `DESCRIPTION QUANTITY UNIT PRICE (€) DISCOUNT % AMOUNT (€)` — bare amounts, no euro sign |
+| Totals | `TOTAL (EUR): €374.60` then `TOTAL DUE (EUR) €374.60` — no subtotal or tax row |
+
+Points that matter when this layout changes:
+
+- **The supplier is not VAT registered.** No VAT number and no tax row appear on the invoice, so
+  the parser returns `Tax Free: True` with the whole amount in the 0% bucket (same convention as
+  `meadow_moss.py`). If a `VAT` / `Tax` row with an amount ever appears, or the line amounts stop
+  adding up to the total, the parser warns instead of guessing a rate.
+- **One priced line, the detail is in free text.** The invoice has a single line (`Organic eggs
+  delivered 1 374.60 0.00 374.60`) followed by notes: each delivery date with its trays and boxes,
+  then a price breakdown per pack size (`trays of 30 x16 @ €10`, `boxes of 6 x 52@ €2.80`). A line
+  item needs four trailing numbers, so the notes are never read as line items.
+- **The breakdown is cross-checked.** The `x <count> @ €<price>` notes are summed and compared with
+  the invoice total; a mismatch adds a warning, which drops confidence to 0.50 and routes the file
+  to review. The notes are typed by hand, so a breakdown written in another form is simply not
+  found and no check is made. The per-delivery counts are not checked against the breakdown.
+- The total comes from `TOTAL (EUR)`, not `TOTAL DUE (EUR)`, which would be lower on a part-paid
+  invoice; the total due is only a fallback.
+- Detection matches `OAK & OAT FARM` or `OAK AND OAT FARM`. The parser returns `'Oak & Oat Farm'`,
+  which is how `accounting_suppliers` records them (id 266 on dev).
+- The fixture in `tests/fixtures/oak_oat_farm/` has the phone, email and bank details redacted.
+  `tests/test_oak_oat_farm.py` adds synthetic cases for a wrong breakdown, several priced lines,
+  a part-paid invoice, a tax row and a credit note; no real credit note has been seen yet.
+
 ### Menton's Organic Farm Invoice Parser
 
 `scripts/invoice-parser/parsers/mentons.py` handles Menton's Organic Farm. Unlike every other

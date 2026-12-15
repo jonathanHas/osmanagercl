@@ -1,0 +1,40 @@
+INVOICE
+Oak & Oat Farm
+Derrooley , Rahan
+Tullamore
+R35C5V6
+Ireland
+Joe Dunne
++353000000000
+redacted@example.com
+BILL TO
+Organic Store Birr Invoice No.: 010
+Birr Issue date: 14/12/2026
+Ireland Due date: 28/12/2026
+Payment method: Transfer
+DESCRIPTION QUANTITY UNIT PRICE (€) DISCOUNT % AMOUNT (€)
+Organic eggs delivered 1 374.60 0.00 374.60
+23/11/26
+5 x trays of 30 eggs
+6 x boxes of 6 eggs
+1/12/26
+5 x trays of 30 eggs
+6 x boxes of 6 eggs
+7/12/26
+3 x trays of 30 eggs
+10 x boxes of 6 eggs
+10/12/26
+3 x trays of 30 eggs
+5 x boxes of 10 eggs
+10 x boxes of 6 eggs
+12/12/26
+10 x boxes of 10 eggs
+20 x boxes of 6 eggs
+trays of 30 x16 @ €10
+boxes of 6 x 52@ €2.80
+boxes of 10 x 15 @ €4.60
+TOTAL (EUR): €374.60
+TOTAL DUE (EUR) €374.60
+PAYMENT DETAILS:
+Account holder: REDACTED Bank: aib Sort code: 000000 Account No.: 00000000 IBAN: IE00XXXX00000000000000
+BIC/SWIFT: AIBKIE2D
