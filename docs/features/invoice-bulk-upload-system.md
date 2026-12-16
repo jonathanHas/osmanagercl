@@ -611,3 +611,16 @@ For issues or questions:
 2. Review error logs
 3. Contact system administrator
 4. Report bugs in issue tracker
+
+## Files that arrive from a delivery docket
+
+Since 2026-12-16 the invoice PDF of a Dynamis or Independent delivery docket is put into a batch automatically when the docket is imported (`DeliveryInvoiceHandoffService`, see [Deliveries: Invoices to accounts](../deliveries/README.md#invoices-to-accounts)). Such a batch has `metadata.source = delivery` and its files carry `accounting_supplier_id`, which takes the place of supplier matching by name.
+
+## Duplicate checks
+
+A parsed file is held for review as a possible duplicate when an invoice exists for the same supplier with either:
+
+- the same supplier invoice number (`invoices.supplier_invoice_reference`, `Invoice::findBySupplierReference()`), whatever the date and amount; or
+- a date within one day and a total within €0.50.
+
+Both `InvoiceParsingService::checkForDuplicate()` and `InvoiceCreationService::checkForDuplicateInvoice()` apply the two rules. Creating from the review screen can still override them.

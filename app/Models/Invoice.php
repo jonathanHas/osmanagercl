@@ -92,6 +92,31 @@ class Invoice extends Model
     }
 
     /**
+     * An invoice of this supplier carrying this supplier invoice number, if any.
+     * Used by the duplicate checks; a blank number never matches.
+     */
+    public static function findBySupplierReference(int $supplierId, ?string $reference): ?self
+    {
+        $reference = trim((string) $reference);
+
+        if ($reference === '') {
+            return null;
+        }
+
+        return static::where('supplier_id', $supplierId)
+            ->where('supplier_invoice_reference', $reference)
+            ->first();
+    }
+
+    /**
+     * Delivery dockets whose invoice PDF became this invoice.
+     */
+    public function deliveries()
+    {
+        return Delivery::whereHas('documents.invoiceUploadFile', fn ($q) => $q->where('invoice_id', $this->id));
+    }
+
+    /**
      * Get the upload files for this invoice.
      */
     public function uploadFiles(): HasMany

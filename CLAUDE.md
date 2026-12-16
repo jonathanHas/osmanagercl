@@ -150,7 +150,7 @@ For a complete list of all features with detailed descriptions, see **[Features 
 
 **Supplier Management**
 - Supplier Integration
-- Delivery Dockets (`/deliveries`: docket import, new products, cost/price updates) & Receiving (`/delivery-legacy` + Shop *Receive delivery*: scan sessions, the only POS stock write; see `docs/deliveries/README.md`)
+- Delivery Dockets (`/deliveries`: docket import, new products, cost/price updates) & Receiving (`/delivery-legacy` + Shop *Receive delivery*: scan sessions, the only POS stock write; Dynamis and Independent invoice PDFs are also sent to accounts via bulk upload by `DeliveryInvoiceHandoffService`; see `docs/deliveries/README.md`)
 - Unified Supplier Management
 - Udea Pallet Volumes (pallet-space data + running pallet fill on Udea orders)
 - Dynamis Invoice Pricing (invoice PDF → docket + pricing page: guide RRP, per kg / each, applies F&V till prices; managers and admins; phone layout at `/shop/fv/pricing`)

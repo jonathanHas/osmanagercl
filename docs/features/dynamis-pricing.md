@@ -218,6 +218,10 @@ unknown. The pricing mode and box counts come from the line, else from the link;
 XLSX dockets have no pricing lines and fall back to `total_weight` (kg) or
 `ordered_quantity` (pieces).
 
+## Invoice to accounts
+
+Uploading the invoice PDF also sends it to accounts: `DeliveryInvoiceHandoffService` puts it into Invoice Bulk Upload, and the header of the pricing page shows how far it has got (*Invoice in accounts* links to the invoice). See [Deliveries: Invoices to accounts](../deliveries/README.md#invoices-to-accounts). The accounts invoice is read by the accounts parser, which puts the whole net amount in the 0% VAT bucket, as it does for a bulk-uploaded Dynamis invoice.
+
 ## Parser
 
 `DynamisInvoicePdfParserService` runs `pdftotext -layout` (poppler-utils, already required

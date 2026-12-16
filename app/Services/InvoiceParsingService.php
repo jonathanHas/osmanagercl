@@ -365,13 +365,19 @@ class InvoiceParsingService
             return null;
         }
 
-        // Find supplier
-        $supplier = \App\Models\AccountingSupplier::where('name', $supplierName)
-            ->orWhereRaw('LOWER(name) = ?', [strtolower($supplierName)])
-            ->first();
+        // Find supplier (a file handed over from a delivery docket already knows it)
+        $supplier = ($file->accounting_supplier_id ? \App\Models\AccountingSupplier::find($file->accounting_supplier_id) : null)
+            ?? \App\Models\AccountingSupplier::where('name', $supplierName)
+                ->orWhereRaw('LOWER(name) = ?', [strtolower($supplierName)])
+                ->first();
 
         if (! $supplier) {
             return null;
+        }
+
+        // Same supplier, same invoice number: the same invoice whatever the date or amount read.
+        if ($byReference = \App\Models\Invoice::findBySupplierReference($supplier->id, $file->parsed_invoice_number)) {
+            return $byReference;
         }
 
         $invoiceDate = $file->parsed_invoice_date;

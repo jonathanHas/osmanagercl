@@ -11,6 +11,19 @@ return [
     |
     */
 
+    /*
+    | Dockets whose invoice PDF is also the accounts invoice: when one is imported
+    | on Delivery Dockets, the PDF is put through bulk upload automatically
+    | (DeliveryInvoiceHandoffService). Listed by till (POS) supplier id.
+    */
+    'delivery_handoff' => [
+        'enabled' => env('INVOICE_DELIVERY_HANDOFF', true),
+        'pos_supplier_ids' => [
+            56, // Dynamis
+            37, // Independent
+        ],
+    ],
+
     'bulk_upload' => [
         // Maximum number of files per batch upload
         'max_files_per_batch' => env('INVOICE_MAX_FILES_PER_BATCH', 50),

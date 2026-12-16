@@ -66,6 +66,9 @@ class DynamisPricingController extends Controller
                 app(\App\Services\DeliveryService::class)->recordParserWarnings($delivery, $parsed['warnings']);
             }
 
+            // The same PDF is the accounts invoice: send it on to accounts.
+            app(\App\Services\DeliveryInvoiceHandoffService::class)->handoff($delivery);
+
             return redirect()
                 ->route('deliveries.dynamis-pricing.show', $delivery)
                 ->with('success', 'Dynamis invoice '.($number ?? '').' imported: '.count($parsed['data']['items']).' lines.');

@@ -327,6 +327,19 @@
                     </dl>
                 </div>
 
+                {{-- Delivery dockets this invoice's PDF was imported on --}}
+                @php $dockets = $invoice->deliveries()->get(); @endphp
+                @if($dockets->isNotEmpty())
+                    <div class="bg-gray-800 rounded-lg p-6">
+                        <h3 class="text-lg font-semibold text-gray-100 mb-2">Delivery docket</h3>
+                        @foreach($dockets as $docket)
+                            <a href="{{ route('deliveries.show', $docket) }}" class="block text-blue-400 hover:text-blue-300">
+                                {{ $docket->delivery_number }} · {{ optional($docket->delivery_date)->format('j M Y') }}
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
+
                 {{-- Attachments --}}
                 <div class="bg-gray-800 rounded-lg p-6">
                     <div class="flex justify-between items-center mb-4">

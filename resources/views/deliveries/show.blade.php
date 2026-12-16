@@ -267,6 +267,7 @@
                                         <span class="text-gray-900 dark:text-gray-100 font-medium">{{ $document->original_filename }}</span>
                                         <span class="text-sm text-gray-500 dark:text-gray-400 ml-2">({{ $document->formatted_file_size }})</span>
                                         <span class="text-xs text-gray-400 dark:text-gray-500 ml-2">{{ $document->document_type_label }}</span>
+                                        <span class="ml-2">@include('deliveries.partials.document-accounts-status', ['document' => $document])</span>
                                     </div>
                                 </div>
                                 <div class="flex space-x-3">

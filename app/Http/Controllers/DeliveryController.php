@@ -630,6 +630,9 @@ class DeliveryController extends Controller
                 }
             }
 
+            // Suppliers whose invoice PDF is also the accounts invoice: send it on to accounts.
+            app(\App\Services\DeliveryInvoiceHandoffService::class)->handoff($delivery);
+
             // Clean up temp files
             foreach ($storedPaths as $path) {
                 if (file_exists($path)) {
@@ -966,7 +969,7 @@ class DeliveryController extends Controller
      */
     public function show(Delivery $delivery, Request $request)
     {
-        $delivery->load(['supplier', 'items.product.supplier', 'items.product.supplierLink', 'items.product.taxCategory.primaryTax', 'documents']);
+        $delivery->load(['supplier', 'items.product.supplier', 'items.product.supplierLink', 'items.product.taxCategory.primaryTax', 'documents.invoiceUploadFile.bulkUpload.user']);
 
         // Handle AJAX requests for auto-refresh
         if ($request->wantsJson()) {

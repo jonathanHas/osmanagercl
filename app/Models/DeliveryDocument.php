@@ -26,6 +26,7 @@ class DeliveryDocument extends Model
         'uploaded_by',
         'uploaded_at',
         'parsing_metadata',
+        'invoice_upload_file_id',
     ];
 
     protected $casts = [
@@ -49,6 +50,15 @@ class DeliveryDocument extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    /**
+     * The accounts upload this PDF was handed to (DeliveryInvoiceHandoffService).
+     * Its invoice, once created, is invoiceUploadFile->invoice.
+     */
+    public function invoiceUploadFile(): BelongsTo
+    {
+        return $this->belongsTo(InvoiceUploadFile::class);
     }
 
     /**

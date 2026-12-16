@@ -163,6 +163,20 @@ class DynamisPricingTest extends TestCase
         $this->assertSame(1, Delivery::count());
     }
 
+    public function test_the_invoice_pdf_is_sent_on_to_accounts(): void
+    {
+        $this->actingAs($this->user('manager'))->post(route('deliveries.dynamis-invoice'), [
+            'invoice_pdf' => UploadedFile::fake()->createWithContent('FC10006631.pdf', "%PDF-1.4\n%%EOF\n"),
+        ])->assertSessionHasNoErrors();
+
+        $document = Delivery::latest('id')->firstOrFail()->documents()->sole();
+        $file = \App\Models\InvoiceUploadFile::sole();
+
+        $this->assertSame($file->id, $document->invoice_upload_file_id);
+        $this->assertSame($document->file_hash, $file->file_hash);
+        Queue::assertPushed(\App\Jobs\ParseInvoiceFile::class, 1);
+    }
+
     public function test_a_file_that_is_not_a_dynamis_invoice_is_refused(): void
     {
         Process::fake(['*' => Process::result(output: "Some other supplier\nTotal 12,00\n")]);

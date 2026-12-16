@@ -133,6 +133,21 @@ Column collations on the POS: `deliveriesScanItems.barcode` and `PRODUCTS.CODE` 
    The Planner never edits application code.
 9. Every response ends with `mpg123 /home/jon/Music/notification.mp3`.
 
+## Invoices to accounts
+
+Dynamis and Independent send one PDF that is both the delivery docket and the accounts invoice. When such a docket is imported from its invoice PDF, `DeliveryInvoiceHandoffService::handoff()` puts each PDF into Invoice Bulk Upload as if it had been uploaded there (since 2026-12-16). Nothing about the invoice is taken from the docket's own parse; the accounts parsers (`scripts/invoice-parser/parsers/dynamis.py`, `independent.py`) read the PDF again.
+
+- **Which dockets**: till supplier ids in `config('invoices.delivery_handoff.pos_supplier_ids')` (56 Dynamis, 37 Independent), documents of type `invoice_pdf` only. The Dynamis Historique XLSX and the Independent CSV carry no invoice and are left alone. Udea is not listed: its docket (`Order_<n>.pdf`) and its invoice (`UdeaFactuur<n>.pdf`) are different documents. `INVOICE_DELIVERY_HANDOFF=false` switches it off.
+- **Called from**: `DynamisPricingController@store` and `DeliveryController@storePdf`, after the documents are stored. It never throws; a failure is logged and the docket import carries on.
+- **What it creates**: one `invoice_bulk_uploads` batch per docket (owned by the person importing, `metadata.source = delivery`), one `invoice_upload_files` row per PDF with the docket document's `file_hash`, and a `ParseInvoiceFile` job each on the `invoices` queue. From there the normal rules apply: a clean parse at confidence 80 or more with no duplicate becomes an invoice, anything else waits in the bulk upload review screen.
+- **Already in accounts**: a PDF whose hash is already on a live upload file (not `failed` / `rejected`) is linked to that file and not uploaded again.
+- **Supplier**: the upload file carries `accounting_supplier_id`, found through `accounting_suppliers.external_pos_id` = the docket's till supplier. `InvoiceCreationService` and the duplicate checks use it in place of the name read off the PDF, so a name variation cannot create a stray supplier.
+- **Link**: `delivery_documents.invoice_upload_file_id` (`DeliveryDocument::invoiceUploadFile()`); the invoice is `invoiceUploadFile->invoice`, and `Invoice::deliveries()` goes the other way. The docket page and the Dynamis pricing page show *Invoice in accounts* / *Waiting for review in accounts* / *Being read for accounts* per document (`deliveries/partials/document-accounts-status.blade.php`); the invoice page shows its docket.
+- **Deleting a docket** leaves the invoice alone: it is still owed.
+- **Dev** has no queue worker: run `php artisan queue:work --queue=invoices --stop-when-empty` after importing.
+
+Tests: `tests/Feature/DeliveryInvoiceHandoffTest.php`.
+
 ## Checking a change
 
 - `php artisan test tests/Feature/Shop/ShopDeliveryTest.php` while working,

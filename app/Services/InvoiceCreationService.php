@@ -22,7 +22,9 @@ class InvoiceCreationService
         try {
             return DB::transaction(function () use ($file, $skipDuplicateCheck) {
                 // Find or create supplier
-                $supplier = $this->findOrCreateSupplier($file->supplier_detected);
+                // A file handed over from a delivery docket already knows its supplier.
+                $supplier = ($file->accounting_supplier_id ? AccountingSupplier::find($file->accounting_supplier_id) : null)
+                    ?? $this->findOrCreateSupplier($file->supplier_detected);
 
                 // Parse VAT data from JSON
                 $vatData = is_string($file->parsed_vat_data)
@@ -75,7 +77,8 @@ class InvoiceCreationService
                     $duplicateCheck = $this->checkForDuplicateInvoice(
                         $supplier->id,
                         $file->parsed_invoice_date,
-                        $totalAmount
+                        $totalAmount,
+                        $file->parsed_invoice_number
                     );
 
                     if ($duplicateCheck) {
@@ -386,8 +389,13 @@ class InvoiceCreationService
     /**
      * Check for potential duplicate invoices
      */
-    private function checkForDuplicateInvoice(int $supplierId, ?string $invoiceDate, float $totalAmount): ?Invoice
+    private function checkForDuplicateInvoice(int $supplierId, ?string $invoiceDate, float $totalAmount, ?string $supplierReference = null): ?Invoice
     {
+        // Same supplier, same invoice number: the same invoice whatever the date or amount read.
+        if ($byReference = Invoice::findBySupplierReference($supplierId, $supplierReference)) {
+            return $byReference;
+        }
+
         if (! $invoiceDate) {
             return null;
         }

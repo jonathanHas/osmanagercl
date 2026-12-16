@@ -30,6 +30,7 @@ class InvoiceUploadFile extends Model
         'parsing_errors',
         'parsing_confidence',
         'supplier_detected',
+        'accounting_supplier_id',
         'parsed_vat_data',
         'anomaly_warnings',
         'parsed_invoice_number',
