@@ -346,6 +346,20 @@ class RolesAndPermissionsSeeder extends Seeder
                 'description' => 'Can open draft supplier orders in Shop mode, adjust quantities and export the CSV',
                 'module' => 'Ordering',
             ],
+
+            // Till section (see 2026_12_17_000003_add_till_permissions)
+            [
+                'name' => 'till.use',
+                'display_name' => 'Build a basket and send it to the till',
+                'description' => 'Can scan or ring up a basket in OS Manager, send it to the till\'s pinned tickets, and update or remove the tickets they sent',
+                'module' => 'Till',
+            ],
+            [
+                'name' => 'till.pins.view',
+                'display_name' => 'See the till\'s pinned tickets',
+                'description' => 'Can list every ticket on the till\'s pinned list, with its contents and total',
+                'module' => 'Till',
+            ],
         ];
 
         // Create all permissions
@@ -373,6 +387,8 @@ class RolesAndPermissionsSeeder extends Seeder
             'stocking.scan',
             'fruit_veg.operate',
             'orders.review',
+            'till.use',
+            'till.pins.view',
             // Employees hold this on the live database (granted by the cash
             // reconciliation migration); a fresh install needs it here too.
             'till_review.view',

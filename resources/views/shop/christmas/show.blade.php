@@ -172,6 +172,64 @@
             </section>
         @endif
 
+        @if ($order->isHamperOrder())
+            <section class="shop-card shop-noprint" id="set">
+                <h2 class="shop-subtitle">{{ $set->isEmpty() ? 'More hampers for this customer' : 'This customer\'s other hampers' }}</h2>
+
+                @if ($set->isNotEmpty())
+                    <div class="shop-list">
+                        @foreach ($set as $other)
+                            @php($otherState = $other->packingState())
+                            <a class="shop-row" href="{{ route('customer-requests.christmas.show', $other) }}">
+                                <div class="shop-row__main">
+                                    <span class="shop-row__title">{{ $other->hamperLabel() }}</span>
+                                    <span class="shop-row__meta">
+                                        {{ ChristmasOrderService::whenLabel($other) }}
+                                        @if (($otherValue = $other->hamperContentsValue()) !== null)
+                                            · contents €{{ number_format($otherValue, 2) }}
+                                        @endif
+                                    </span>
+                                </div>
+                                <div class="shop-inline">
+                                    @if (in_array($setTill[$other->id] ?? null, [\App\Models\TillPin::STATE_PINNED, \App\Models\TillPin::STATE_OPEN], true))
+                                        <span class="shop-pill shop-pill--sage">{{ \App\Models\TillPin::STATE_LABELS[$setTill[$other->id]] }}</span>
+                                    @endif
+                                    <span class="shop-pill {{ $other->isPaid() ? 'shop-pill--ok' : 'shop-pill--warn' }}">{{ $other->paymentLabel() }}</span>
+                                    <span class="shop-pill {{ $stateTone[$otherState][0] }}">{{ $stateTone[$otherState][1] }}</span>
+                                </div>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
+
+                <p class="shop-meta">
+                    @if ($order->hamper_count > 1)
+                        The {{ $order->hamper_count }} hampers on this order are all the same.
+                        For one that is different, add another hamper and change it.
+                        For one that is collected or paid for on its own, split it off.
+                    @else
+                        For a hamper that is different, add another: it starts as a copy of this one, with its own contents, photo, collection and payment.
+                    @endif
+                </p>
+
+                <div class="shop-inline">
+                    <form method="POST" action="{{ route('customer-requests.christmas.hampers.copy', $order) }}">
+                        @csrf
+                        <button class="shop-btn shop-btn--secondary" type="submit">
+                            <x-shop.icon name="plus" />
+                            Add another hamper
+                        </button>
+                    </form>
+                    @if ($order->hamper_count > 1)
+                        <form method="POST" action="{{ route('customer-requests.christmas.hampers.split', $order) }}">
+                            @csrf
+                            <button class="shop-btn shop-btn--secondary" type="submit">Split off one</button>
+                        </form>
+                    @endif
+                </div>
+            </section>
+        @endif
+
         @if ($till !== null)
             @include('shop.christmas.partials.till-card', ['order' => $order, 'till' => $till])
         @endif

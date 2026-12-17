@@ -40,6 +40,7 @@ class ChristmasOrderController extends Controller
         return view('shop.christmas.index', [
             'days' => $days,
             'tillStates' => $this->till->orderStates($days->flatten(1)),
+            'setSizes' => $this->service->hamperSetSizes($days->flatten(1)),
             'collected' => $collected,
             'openCount' => $this->service->openCount(),
             'canEditFavourites' => $this->canEditFavourites($request),
@@ -143,6 +144,10 @@ class ChristmasOrderController extends Controller
     {
         $order = $this->service->create($request->orderPayload(), $request->itemsPayload(), $request->user());
 
+        if ($another = $this->anotherHamper($request, $order)) {
+            return $another;
+        }
+
         return redirect()
             ->route('customer-requests.christmas.show', $order)
             ->with('success', "Christmas order for {$order->customer_name} saved.");
@@ -160,6 +165,8 @@ class ChristmasOrderController extends Controller
         return view('shop.christmas.show', [
             'order' => $order,
             'till' => $till,
+            'set' => $set = $this->service->hamperSet($order),
+            'setTill' => $this->till->orderStates($set),
             'images' => $this->service->imageUrls($order->items->pluck('product_code')->all()),
             'sections' => $order->items->groupBy(fn (CustomerRequestItem $item) => array_key_exists((string) $item->section, CustomerRequestItem::SECTION_LABELS)
                 ? $item->section
@@ -191,9 +198,66 @@ class ChristmasOrderController extends Controller
             return back()->withInput()->withErrors(['items' => $e->getMessage()]);
         }
 
+        if ($another = $this->anotherHamper($request, $order)) {
+            return $another;
+        }
+
         return redirect()
             ->route('customer-requests.christmas.show', $order)
             ->with('success', "Christmas order for {$order->customer_name} updated.");
+    }
+
+    /**
+     * Another hamper for the same customer, copied from this one and opened for
+     * editing so what differs can be changed straight away.
+     */
+    public function copyHamper(Request $request, CustomerRequest $order): RedirectResponse
+    {
+        $this->christmasOnly($order);
+
+        try {
+            $copy = $this->service->copyHamper($order, $request->user());
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('customer-requests.christmas.edit', $copy)
+            ->with('success', "Another hamper for {$copy->customer_name} added as a copy. Change what is different and save.");
+    }
+
+    /**
+     * "Save and add another hamper" on the hamper form: the hamper just saved is
+     * copied for the same customer and the copy opened for editing. Null when
+     * the form was saved the ordinary way.
+     */
+    private function anotherHamper(Request $request, CustomerRequest $order): ?RedirectResponse
+    {
+        if ($request->input('then') !== 'another' || ! $order->isHamperOrder()) {
+            return null;
+        }
+
+        $copy = $this->service->copyHamper($order, $request->user());
+
+        return redirect()
+            ->route('customer-requests.christmas.edit', $copy)
+            ->with('success', "Saved. This is another hamper for {$copy->customer_name}, copied from the last: change what is different and save.");
+    }
+
+    /** One hamper out of several of the same, as a hamper of its own. */
+    public function splitHamper(Request $request, CustomerRequest $order): RedirectResponse
+    {
+        $this->christmasOnly($order);
+
+        try {
+            $copy = $this->service->splitOffOne($order, $request->user());
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('customer-requests.christmas.show', $copy)
+            ->with('success', 'This is the one split off. The others stay on the order it came from.');
     }
 
     /**

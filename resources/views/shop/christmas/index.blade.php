@@ -77,6 +77,9 @@
                             <div class="shop-inline">
                                 @if ($order->isHamperOrder())
                                     <span class="shop-pill shop-pill--sage"><x-shop.icon name="gift" size="sm" />{{ $order->hamperLabel() }}</span>
+                                    @if (($setSizes[$order->hamper_group_id] ?? 0) > $order->hamper_count)
+                                        <span class="shop-pill shop-pill--muted">of {{ $setSizes[$order->hamper_group_id] }} for this customer</span>
+                                    @endif
                                 @endif
                                 @if (in_array($tillStates[$order->id] ?? null, [TillPin::STATE_PINNED, TillPin::STATE_OPEN], true))
                                     <span class="shop-pill shop-pill--sage">{{ TillPin::STATE_LABELS[$tillStates[$order->id]] }}</span>

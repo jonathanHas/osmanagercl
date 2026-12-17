@@ -249,6 +249,135 @@ class ChristmasOrderService
     }
 
     /**
+     * Another hamper for the same customer, starting as a copy of this one: same
+     * customer, collection and budget, same contents (priced again from the
+     * till), one hamper, not paid, no photo. The two are tied together as a set,
+     * and each is then packed, photographed, collected and paid for on its own.
+     *
+     * @throws DomainException when the order is not a customer's hamper order
+     */
+    public function copyHamper(CustomerRequest $order, User $user): CustomerRequest
+    {
+        if (! $order->isHamperOrder()) {
+            throw new DomainException('Only a hamper order can be copied.');
+        }
+
+        return DB::transaction(function () use ($order, $user) {
+            $copy = $this->create([
+                'customer_name' => $order->customer_name,
+                'customer_phone' => $order->customer_phone,
+                'customer_email' => $order->customer_email,
+                'contact_method' => $order->contact_method,
+                'wanted_on' => $order->wanted_on?->toDateString(),
+                'collection_slot' => $order->collection_slot,
+                'notes' => $order->notes,
+                'payment_status' => CustomerRequest::PAYMENT_UNPAID,
+                'hamper_count' => 1,
+                'hamper_budget' => $order->hamper_budget,
+            ], $this->copiedLines($order), $user);
+
+            $this->tieTogether($order, $copy);
+
+            return $copy;
+        });
+    }
+
+    /**
+     * Take one hamper out of an order for several of the same, as a hamper
+     * order of its own: for the one that is collected or paid for apart from
+     * the rest. The original keeps the others. The new one starts as packed as
+     * the original was; payment is not carried over.
+     *
+     * @throws DomainException when there is only one hamper on the order
+     */
+    public function splitOffOne(CustomerRequest $order, User $user): CustomerRequest
+    {
+        if (! $order->isHamperOrder() || $order->hamper_count < 2) {
+            throw new DomainException('There is only one hamper on this order.');
+        }
+
+        return DB::transaction(function () use ($order, $user) {
+            $packed = $order->load('items')->packingState() === 'packed';
+
+            $copy = $this->copyHamper($order, $user);
+
+            $order->forceFill(['hamper_count' => $order->hamper_count - 1, 'updated_by' => $user->id])->save();
+            $order->items()->where('section', CustomerRequestItem::SECTION_HAMPER)->update(['quantity' => $order->hamper_count]);
+
+            return $packed ? $this->setStage($copy, 'packed', $user) : $copy;
+        });
+    }
+
+    /**
+     * The same customer's other hampers, in the order they were made.
+     *
+     * @return Collection<int, CustomerRequest>
+     */
+    public function hamperSet(CustomerRequest $order): Collection
+    {
+        if ($order->hamper_group_id === null) {
+            return collect();
+        }
+
+        return CustomerRequest::hamperSetOf($order)->with('items')->orderBy('id')->get();
+    }
+
+    /**
+     * How many hampers each set has, by set id, for the orders given: the
+     * "one of 3" on the list.
+     *
+     * @param  Collection<int, CustomerRequest>  $orders
+     * @return array<int, int>
+     */
+    public function hamperSetSizes(Collection $orders): array
+    {
+        $groups = $orders->pluck('hamper_group_id')->filter()->unique()->values();
+
+        if ($groups->isEmpty()) {
+            return [];
+        }
+
+        return CustomerRequest::christmas()
+            ->whereIn('hamper_group_id', $groups->all())
+            ->get(['id', 'hamper_group_id', 'hamper_count'])
+            ->groupBy('hamper_group_id')
+            ->map(fn (Collection $set) => (int) $set->sum('hamper_count'))
+            ->all();
+    }
+
+    /** Put two hamper orders in one set, starting the set at the first if it has none. */
+    private function tieTogether(CustomerRequest $order, CustomerRequest $copy): void
+    {
+        if ($order->hamper_group_id === null) {
+            $order->forceFill(['hamper_group_id' => $order->id])->save();
+        }
+
+        $copy->forceFill(['hamper_group_id' => $order->hamper_group_id])->save();
+    }
+
+    /**
+     * What goes into each hamper of an order, as form lines for a new order:
+     * no ids, no statuses, and nothing that was cancelled or not available.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function copiedLines(CustomerRequest $order): array
+    {
+        return $order->items()->get()
+            ->reject(fn (CustomerRequestItem $line) => $line->section === CustomerRequestItem::SECTION_HAMPER
+                || in_array($line->status, [CustomerRequestItem::STATUS_CANCELLED, CustomerRequestItem::STATUS_NOT_AVAILABLE], true))
+            ->map(fn (CustomerRequestItem $line) => [
+                'product_code' => $line->product_code,
+                'product_name' => $line->product_name,
+                'description' => $line->description,
+                'quantity' => (float) $line->quantity,
+                'unit' => $line->unit,
+                'section' => $line->section,
+                'notes' => $line->notes,
+            ])->values()->all();
+    }
+
+    /**
      * A sample hamper: one hamper made up from the shop to sell as it stands.
      * Its name is kept where an order keeps the customer's.
      *

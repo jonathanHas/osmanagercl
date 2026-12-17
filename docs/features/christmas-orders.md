@@ -43,6 +43,16 @@ A hamper order is a Christmas order with `hamper_count` set (`CustomerRequest::i
 
 - **Till**: with `TILL_PINS_ENABLED` on, the order's page has a Till card that sends the order to the till's pinned tickets, and marks it paid once the ticket is cashed out. See [Till Pinned Tickets](./till-pinned-tickets.md).
 
+## Several hampers for one customer
+
+`hamper_count` means that many hampers **of the same kind**. Hampers that differ, or that are collected or paid for apart, are each their own hamper order, tied together as a set by `customer_requests.hamper_group_id` (the id of the set's first hamper, on every member; null on an order that stands alone). Each has its own contents, photo, collection day, payment and till ticket.
+
+- **Add another hamper** (order page): `ChristmasOrderService::copyHamper()` makes a new order for one hamper with the same customer, day, budget and contents (priced again from the till), not paid, no photo, and opens it for editing.
+- **Save and add another hamper** (hamper form, new or edit): the form posts `then=another`; the controller saves, then calls `copyHamper()` and opens the copy. This is how an order for several different hampers is taken in one go.
+- **Split off one** (when the order is for more than one): `splitOffOne()` lowers the count by one and makes the one taken out its own order, as packed as the original was. A ticket already on the till for the original then shows **Update on till**.
+- The order page lists the customer's other hampers (`hamperSet()`); the orders list says "of N for this customer" (`hamperSetSizes()`).
+- Totals and packing sheets need nothing: every hamper is an order.
+
 ## Sample hampers
 
 Hampers made up from the shop to sell as they stand (`/customer-requests/christmas/samples`): requests of type `hamper_sample`, on the same form without the customer block, sent to the till each time one sells. They are not Christmas orders and appear on none of the screens above. See [Till Pinned Tickets](./till-pinned-tickets.md#sample-hampers).

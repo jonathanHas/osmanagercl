@@ -7,8 +7,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One ticket sent to the till's pinned list for a hamper order or a sample
- * hamper. Where it stands (still pinned, open on a till, sold) is worked out
+ * One ticket sent to the till's pinned list: for a hamper order or a sample
+ * hamper (`customer_request_id`), or for a basket built in the Till section
+ * (`till_basket_id`). Where it stands (still pinned, open on a till, sold) is worked out
  * by App\Services\Till\TillPinService; this row only remembers what was sent
  * and, once found, the sale.
  */
@@ -33,6 +34,7 @@ class TillPin extends Model
     protected $fillable = [
         'uuid',
         'customer_request_id',
+        'till_basket_id',
         'name',
         'lines',
         'total',
@@ -64,6 +66,11 @@ class TillPin extends Model
     public function request(): BelongsTo
     {
         return $this->belongsTo(CustomerRequest::class, 'customer_request_id');
+    }
+
+    public function basket(): BelongsTo
+    {
+        return $this->belongsTo(TillBasket::class, 'till_basket_id');
     }
 
     public function pusher(): BelongsTo

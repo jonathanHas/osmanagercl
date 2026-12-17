@@ -162,7 +162,7 @@
 
                     <div class="shop-xmas-fields">
                         <div class="shop-field">
-                            <label class="shop-field__label" for="hamper_count">How many</label>
+                            <label class="shop-field__label" for="hamper_count">How many like this</label>
                             <input class="shop-input" id="hamper_count" name="hamper_count" type="text" inputmode="numeric"
                                    x-model="hamperCount" required autocomplete="off" @keydown.enter.prevent>
                         </div>
@@ -172,6 +172,11 @@
                                    x-model="budget" placeholder="e.g. 60" autocomplete="off" @keydown.enter.prevent>
                         </div>
                     </div>
+
+                    <p class="shop-meta">
+                        Hampers that are all the same go on one order. For one that is different, or collected or paid for on its own,
+                        use <strong>Save and add another hamper</strong> below: it starts as a copy of this one for you to change.
+                    </p>
 
                     <div class="shop-field">
                         <label class="shop-field__label" for="notes">What the customer wants</label>
@@ -336,6 +341,14 @@
 
             <div class="shop-actions">
                 <a class="shop-btn shop-btn--secondary shop-btn--lg" href="{{ $back }}">Cancel</a>
+                @if ($hamper && ! $sample)
+                    {{-- Saves this hamper, then opens a copy of it for the same customer. --}}
+                    <button class="shop-btn shop-btn--secondary shop-btn--lg" type="submit" name="then" value="another">
+                        <x-shop.icon name="plus" />
+                        <span class="shop-xmas-wide">Save and add another hamper</span>
+                        <span class="shop-xmas-narrow">Save + another</span>
+                    </button>
+                @endif
                 <button class="shop-btn shop-btn--primary shop-btn--lg" type="submit">
                     <x-shop.icon name="check" />
                     {{ $sample ? 'Save sample' : 'Save order' }}

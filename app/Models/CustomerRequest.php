@@ -110,6 +110,7 @@ class CustomerRequest extends Model
             'wanted_on' => 'date',
             'hamper_count' => 'integer',
             'hamper_budget' => 'decimal:2',
+            'hamper_group_id' => 'integer',
             'closed_at' => 'datetime',
         ];
     }
@@ -199,6 +200,24 @@ class CustomerRequest extends Model
     public function isHamper(): bool
     {
         return $this->isHamperOrder() || $this->isHamperSample();
+    }
+
+    /**
+     * The same customer's other hampers: hamper orders tied to this one because
+     * they were copied or split from it. Empty for an order that stands alone.
+     */
+    public function scopeHamperSetOf(Builder $query, self $order): Builder
+    {
+        // An order in no set has no other hampers; without this a null group
+        // would match every order that stands alone.
+        if ($order->hamper_group_id === null) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query
+            ->where($query->qualifyColumn('type'), self::TYPE_CHRISTMAS)
+            ->where($query->qualifyColumn('hamper_group_id'), $order->hamper_group_id)
+            ->whereKeyNot($order->getKey());
     }
 
     /** "3 hampers · €60 each", or just the count when no budget was given. */

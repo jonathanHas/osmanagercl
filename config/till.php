@@ -17,4 +17,19 @@ return [
 
     'pins_enabled' => (bool) env('TILL_PINS_ENABLED', false),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Sold by weight
+    |--------------------------------------------------------------------------
+    |
+    | The till has no scale and PRODUCTS.ISSCALE is off on every product, so
+    | nothing in uniCenta says which products are weighed. Fruit and veg carry
+    | it in vegDetails (unit kg); for everything else it is the category. A
+    | product in one of these POS categories is asked for as a weight when it
+    | is added to a basket.
+    |
+    */
+
+    'weighed_categories' => array_values(array_filter(array_map('trim', explode(',', (string) env('TILL_WEIGHED_CATEGORIES', '032'))))),
+
 ];

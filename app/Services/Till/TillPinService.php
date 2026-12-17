@@ -7,8 +7,8 @@ use App\Models\CustomerRequestItem;
 use App\Models\POS\Payment;
 use App\Models\POS\SharedTicket;
 use App\Models\POS\TicketLine;
-use App\Models\Product;
-use App\Models\Tax;
+use App\Models\TillBasket;
+use App\Models\TillBasketLine;
 use App\Models\TillPin;
 use App\Models\User;
 use App\Support\PosProductAttributes;
@@ -18,8 +18,9 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Puts a hamper order (or a sample hamper) on the till's pinned list as a
- * ready-made ticket, and follows it: still pinned, open at a till, sold.
+ * Puts a hamper order, a sample hamper or a basket built in the Till section
+ * on the till's pinned list as a ready-made ticket, and follows it: still
+ * pinned, open at a till, sold. TillTicketBuilder prices the lines.
  *
  * The only writer of the POS table SHAREDTICKETS. It inserts new rows, and
  * updates or deletes only rows it made itself (those listed in `till_pins`);
@@ -36,8 +37,7 @@ class TillPinService
 
     public const PROP_ORDER = 'osm.order';
 
-    /** The till's zero-rate tax category, which bottle deposit lines use. */
-    private const DEPOSIT_TAX_CATEGORY = '000';
+    public const PROP_BASKET = 'osm.basket';
 
     /**
      * How long a ticket that has left the pinned list is looked for among the
@@ -52,7 +52,7 @@ class TillPinService
         'magcard' => CustomerRequest::PAYMENT_CARD,
     ];
 
-    public function __construct(private SharedTicketEncoder $encoder) {}
+    public function __construct(private SharedTicketEncoder $encoder, private TillTicketBuilder $builder) {}
 
     public function enabled(): bool
     {
@@ -78,107 +78,53 @@ class TillPinService
     {
         $order->loadMissing('items');
 
-        $items = $order->items
+        $hampers = max(1, (int) ($order->hamper_count ?? 1));
+
+        $rows = $order->items
             ->reject(fn (CustomerRequestItem $item) => $item->section === CustomerRequestItem::SECTION_HAMPER)
             ->reject(fn (CustomerRequestItem $item) => in_array($item->status, [
                 CustomerRequestItem::STATUS_CANCELLED,
                 CustomerRequestItem::STATUS_NOT_AVAILABLE,
             ], true))
-            ->values();
+            ->map(fn (CustomerRequestItem $item) => new TicketRow(
+                label: $item->label(),
+                productCode: blank($item->product_code) ? null : (string) $item->product_code,
+                quantity: (float) $item->quantity,
+                unit: match ($item->unit) {
+                    CustomerRequestItem::UNIT_EUR => TicketRow::UNIT_EUR,
+                    CustomerRequestItem::UNIT_KG => TicketRow::UNIT_KG,
+                    default => TicketRow::UNIT_COUNT,
+                },
+                times: $hampers,
+            ))
+            ->values()
+            ->all();
 
-        $products = $this->products($items->pluck('product_code')->filter()->map(fn ($code) => (string) $code)->unique()->all());
-        $taxes = $this->taxes();
-        $hampers = max(1, (int) ($order->hamper_count ?? 1));
+        return $this->builder->build($rows);
+    }
 
-        $lines = [];
-        $skipped = [];
-        $ticket = [];
+    /**
+     * What would go to the till for this basket now, at current till prices.
+     * Same shape as preview(). A barcode nothing was found for goes on as a
+     * €0 line that names it.
+     */
+    public function previewBasket(TillBasket $basket): array
+    {
+        $basket->loadMissing('lines');
 
-        foreach ($items as $item) {
-            $name = $item->label();
+        return $this->builder->build($basket->lines->map(fn (TillBasketLine $line) => new TicketRow(
+            label: $line->name,
+            productCode: $line->product_code,
+            quantity: (float) $line->quantity,
+            unit: $line->by_weight ? TicketRow::UNIT_KG : TicketRow::UNIT_COUNT,
+            placeholder: $line->isUnknown() ? self::unknownName($line) : null,
+        ))->all());
+    }
 
-            if (blank($item->product_code)) {
-                $skipped[] = ['name' => $name, 'reason' => 'Typed line with no till product: add it at the till.'];
-
-                continue;
-            }
-
-            $product = $products[(string) $item->product_code] ?? null;
-
-            if ($product === null) {
-                $skipped[] = ['name' => $name, 'reason' => 'Not found on the till.'];
-
-                continue;
-            }
-
-            $tax = $taxes[(string) $product->TAXCAT] ?? null;
-
-            if ($tax === null) {
-                $skipped[] = ['name' => $name, 'reason' => 'The till has no tax rate for this product.'];
-
-                continue;
-            }
-
-            // The full stored price: a rounded one drifts by a cent over a few lines.
-            $price = (float) $product->getRawOriginal('PRICESELL');
-            $gross = $price * (1 + $tax->rate);
-            $quantity = (float) $item->quantity;
-
-            if ($item->unit === CustomerRequestItem::UNIT_EUR) {
-                if ($gross <= 0) {
-                    $skipped[] = ['name' => $name, 'reason' => 'No till price, so a euro amount cannot be turned into a quantity.'];
-
-                    continue;
-                }
-                $quantity = $quantity / $gross;
-            }
-
-            $multiply = round($quantity * $hampers, 3);
-
-            if ($multiply <= 0) {
-                $skipped[] = ['name' => $name, 'reason' => 'The quantity comes to nothing.'];
-
-                continue;
-            }
-
-            $properties = $this->lineProperties($product);
-            $line = new TillTicketLine((string) $product->ID, $multiply, $price, $tax, $properties);
-
-            $ticket[] = $line;
-            $lines[] = [
-                'name' => (string) $product->NAME,
-                'quantity' => $multiply,
-                'by_weight' => in_array($item->unit, [CustomerRequestItem::UNIT_KG, CustomerRequestItem::UNIT_EUR], true),
-                'price' => round($gross, 2),
-                'value' => round($line->gross(), 2),
-                'deposit' => false,
-            ];
-
-            // The till adds a bottle deposit line from a script as a product is
-            // scanned; a pinned ticket never passes through it, so add it here
-            // the way script.Deposit.AddLine does.
-            $deposit = $this->depositLine($product, $properties, $multiply, $taxes);
-
-            if ($deposit !== null) {
-                $ticket[] = $deposit;
-                $lines[] = [
-                    'name' => $deposit->properties['product.name'],
-                    'quantity' => $multiply,
-                    'by_weight' => false,
-                    'price' => round($deposit->price, 2),
-                    'value' => round($deposit->gross(), 2),
-                    'deposit' => true,
-                ];
-            }
-        }
-
-        return [
-            'lines' => $lines,
-            'skipped' => $skipped,
-            'total' => round(array_sum(array_map(fn (TillTicketLine $line) => $line->gross(), $ticket)), 2),
-            'hash' => self::hash($ticket),
-            'ticket' => $ticket,
-        ];
+    /** What the till shows for a scanned barcode that matched nothing. */
+    public static function unknownName(TillBasketLine $line): string
+    {
+        return Str::limit('NOT FOUND '.($line->unknown_barcode ?: $line->name), 120, '');
     }
 
     /**
@@ -205,13 +151,49 @@ class TillPinService
             throw new DomainException('There is nothing on this order that can be sent to the till.');
         }
 
+        return $this->send(['customer_request_id' => $order->id], $this->ticketName($order), $preview, $user);
+    }
+
+    /**
+     * Send a basket to the pinned list as a new ticket. A basket has one ticket
+     * on the till at a time.
+     */
+    public function pushBasket(TillBasket $basket, User $user): TillPin
+    {
+        $this->guardEnabled();
+
+        if ($basket->abandoned_at !== null) {
+            throw new DomainException('This basket has been abandoned.');
+        }
+
+        if (TillPin::query()->live()->where('till_basket_id', $basket->id)->exists()) {
+            throw new DomainException('This basket is already on the till. Update or remove that ticket first.');
+        }
+
+        if (TillPin::query()->where('till_basket_id', $basket->id)->whereNotNull('sold_at')->exists()) {
+            throw new DomainException('This basket has already been sold at the till.');
+        }
+
+        $preview = $this->previewBasket($basket);
+
+        if ($preview['ticket'] === []) {
+            throw new DomainException('There is nothing in this basket that can be sent to the till.');
+        }
+
+        return $this->send(['till_basket_id' => $basket->id], $this->basketTicketName($basket, $user), $preview, $user);
+    }
+
+    /**
+     * @param  array<string, int>  $owner  the pin's order or basket
+     * @param  array<string, mixed>  $preview
+     */
+    private function send(array $owner, string $name, array $preview, User $user): TillPin
+    {
         $uuid = (string) Str::uuid();
-        $name = $this->ticketName($order);
 
         // The record first, so there is never a row on the till that is not ours on paper.
-        $pin = TillPin::create([
+        $pin = TillPin::create($owner + [
             'uuid' => $uuid,
-            'customer_request_id' => $order->id,
             'name' => $name,
             'lines' => ['sent' => $preview['lines'], 'skipped' => $preview['skipped']],
             'total' => $preview['total'],
@@ -224,7 +206,7 @@ class TillPinService
             SharedTicket::create([
                 'ID' => $uuid,
                 'NAME' => $name,
-                'CONTENT' => $this->content($pin, $order, $preview['ticket']),
+                'CONTENT' => $this->content($pin, $preview['ticket']),
                 'PICKUPID' => 0,
             ]);
         } catch (Throwable $e) {
@@ -248,20 +230,24 @@ class TillPinService
             throw new DomainException('That ticket is no longer on the till.');
         }
 
-        $order = $pin->request()->with('items')->firstOrFail();
-        $preview = $this->preview($order);
-
-        if ($preview['ticket'] === []) {
-            throw new DomainException('There is nothing on this order that can be sent to the till.');
+        if ($pin->till_basket_id !== null) {
+            $preview = $this->previewBasket($pin->basket()->with('lines')->firstOrFail());
+            $name = $pin->name;             // it carries the time it was first sent
+        } else {
+            $order = $pin->request()->with('items')->firstOrFail();
+            $preview = $this->preview($order);
+            $name = $this->ticketName($order);
         }
 
-        $name = $this->ticketName($order);
+        if ($preview['ticket'] === []) {
+            throw new DomainException('There is nothing left that can be sent to the till.');
+        }
 
         // One statement, keyed on our own id: if a till opened the ticket a
         // moment ago the row is gone and nothing is written.
         $updated = SharedTicket::query()->whereKey($pin->uuid)->update([
             'NAME' => $name,
-            'CONTENT' => $this->content($pin, $order, $preview['ticket']),
+            'CONTENT' => $this->content($pin, $preview['ticket']),
         ]);
 
         if ($updated === 0) {
@@ -511,9 +497,11 @@ class TillPinService
     /**
      * @param  list<TillTicketLine>  $ticket
      */
-    private function content(TillPin $pin, CustomerRequest $order, array $ticket): string
+    private function content(TillPin $pin, array $ticket): string
     {
-        $stamp = [self::PROP_PIN => $pin->uuid, self::PROP_ORDER => (string) $order->id];
+        $stamp = [self::PROP_PIN => $pin->uuid] + ($pin->till_basket_id !== null
+            ? [self::PROP_BASKET => (string) $pin->till_basket_id]
+            : [self::PROP_ORDER => (string) $pin->customer_request_id]);
 
         $lines = array_map(fn (TillTicketLine $line) => new TillTicketLine(
             $line->productId,
@@ -527,116 +515,16 @@ class TillPinService
     }
 
     /**
-     * The properties the till itself puts on a line: the product's own
-     * attributes, then its name, flags and categories (TicketLineInfo's
-     * constructor in 3.91.3).
-     *
-     * @return array<string, string>
+     * "Scan 14 - Mary (Katelyn 10:42)": the number first, because the till
+     * lists pinned tickets in no useful order and staff look for it by eye.
      */
-    private function lineProperties(Product $product): array
+    private function basketTicketName(TillBasket $basket, User $user): string
     {
-        $flag = fn (string $column) => ((int) $product->getRawOriginal($column)) !== 0 ? 'true' : 'false';
+        $who = Str::limit((string) Str::of((string) $user->name)->before(' '), 20, '');
 
-        $properties = PosProductAttributes::parse($product->getRawOriginal('ATTRIBUTES'));
-
-        $properties['product.name'] = (string) $product->NAME;
-        $properties['product.com'] = $flag('ISCOM');
-        $properties['product.kitchen'] = $flag('ISKITCHEN');
-        $properties['product.service'] = $flag('ISSERVICE');
-        $properties['product.vprice'] = $flag('ISVPRICE');
-        $properties['product.verpatrib'] = $flag('ISVERPATRIB');
-        if ($product->TEXTTIP !== null) {
-            $properties['product.texttip'] = (string) $product->TEXTTIP;
-        }
-        $properties['product.warranty'] = $flag('WARRANTY');
-        if (filled($product->ATTRIBUTESET_ID)) {
-            $properties['product.attsetid'] = (string) $product->ATTRIBUTESET_ID;
-        }
-        $properties['product.taxcategoryid'] = (string) $product->TAXCAT;
-        if (filled($product->CATEGORY)) {
-            $properties['product.categoryid'] = (string) $product->CATEGORY;
-        }
-
-        return $properties;
-    }
-
-    /**
-     * @param  array<string, string>  $properties  the product line's
-     * @param  array<string, TillTax>  $taxes
-     */
-    private function depositLine(Product $product, array $properties, float $multiply, array $taxes): ?TillTicketLine
-    {
-        $id = $properties['deposit.id'] ?? '';
-        $price = $properties['deposit.price'] ?? '';
-        $tax = $taxes[self::DEPOSIT_TAX_CATEGORY] ?? null;
-
-        if ($id === '' || ! is_numeric($price) || $tax === null || $properties['product.com'] === 'true') {
-            return null;
-        }
-
-        return new TillTicketLine($id, $multiply, (float) $price, $tax, [
-            'product.name' => $properties['deposit.name'] ?? 'Bottle deposit',
-            'product.taxcategoryid' => self::DEPOSIT_TAX_CATEGORY,
-            'deposit.for' => (string) $product->ID,
-            'product.service' => 'true',
-        ]);
-    }
-
-    /**
-     * @param  list<string>  $codes
-     * @return array<string, Product> keyed by barcode
-     */
-    private function products(array $codes): array
-    {
-        if ($codes === []) {
-            return [];
-        }
-
-        // Named columns only: PRODUCTS.* would read every IMAGE blob.
-        return Product::query()
-            ->select([
-                'ID', 'CODE', 'NAME', 'PRICESELL', 'TAXCAT', 'CATEGORY', 'ATTRIBUTES', 'ATTRIBUTESET_ID',
-                'ISCOM', 'ISKITCHEN', 'ISSERVICE', 'ISVPRICE', 'ISVERPATRIB', 'TEXTTIP', 'WARRANTY',
-            ])
-            ->whereIn('CODE', $codes)
-            ->get()
-            ->keyBy(fn (Product $product) => (string) $product->CODE)
-            ->all();
-    }
-
-    /**
-     * The rate the till charges a walk-in customer per tax category: the tax
-     * of that category with no customer category, as TaxesLogic picks it.
-     *
-     * @return array<string, TillTax>
-     */
-    private function taxes(): array
-    {
-        $taxes = [];
-
-        foreach (Tax::query()->orderBy('RATEORDER')->orderBy('ID')->get() as $tax) {
-            $category = (string) $tax->getRawOriginal('CATEGORY');
-
-            if (filled($tax->getRawOriginal('CUSTCATEGORY')) || isset($taxes[$category])) {
-                continue;
-            }
-
-            $order = $tax->getRawOriginal('RATEORDER');
-            $parent = $tax->getRawOriginal('PARENTID');
-
-            $taxes[$category] = new TillTax(
-                id: (string) $tax->getRawOriginal('ID'),
-                name: (string) $tax->getRawOriginal('NAME'),
-                categoryId: $category,
-                rate: (float) $tax->getRawOriginal('RATE'),
-                customerCategoryId: null,
-                parentId: filled($parent) ? (string) $parent : null,
-                cascade: (bool) $tax->getRawOriginal('RATECASCADE'),
-                order: $order === null ? null : (int) $order,
-            );
-        }
-
-        return $taxes;
+        return $basket->number()
+            .(filled($basket->label) ? ' - '.Str::limit((string) $basket->label, 80, '') : '')
+            .' ('.trim($who.' '.now()->format('H:i')).')';
     }
 
     private function ticketName(CustomerRequest $order): string
@@ -650,20 +538,6 @@ class TillPinService
             : ' ('.$order->wanted_on->format('D j M').(filled($order->collection_slot) ? ' '.$order->collection_slot : '').')';
 
         return Str::limit('Hamper: '.$order->customer_name, 120, '').Str::limit($when, 60, '');
-    }
-
-    /**
-     * @param  list<TillTicketLine>  $ticket
-     */
-    private static function hash(array $ticket): string
-    {
-        return sha1(json_encode(array_map(fn (TillTicketLine $line) => [
-            $line->productId,
-            round($line->multiply, 3),
-            round($line->price, 6),
-            $line->tax->id,
-            round($line->tax->rate, 6),
-        ], $ticket)));
     }
 
     private function guardEnabled(): void

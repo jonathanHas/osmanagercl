@@ -213,6 +213,154 @@ class ChristmasOrdersTest extends TestCase
         $this->assertSame('2.00', $order->items->firstWhere('section', CustomerRequestItem::SECTION_HAMPER)->quantity);
     }
 
+    public function test_another_hamper_is_added_as_a_copy_and_tied_to_the_first(): void
+    {
+        $staff = $this->staff();
+        $this->actingAs($staff)->post(route('customer-requests.christmas.store'), $this->hamperPayload(['payment_status' => 'card']));
+        $first = CustomerRequest::christmas()->sole();
+        $alone = $this->order([self::sprouts(1, 'kg')]);
+
+        $this->actingAs($staff)->get(route('customer-requests.christmas.show', $first))
+            ->assertOk()
+            ->assertSee('More hampers for this customer')
+            ->assertSee('Split off one');
+
+        $response = $this->actingAs($staff)->post(route('customer-requests.christmas.hampers.copy', $first));
+        $copy = CustomerRequest::christmas()->whereKeyNot([$first->id, $alone->id])->sole();
+        $response->assertRedirect(route('customer-requests.christmas.edit', $copy));
+
+        $first->refresh();
+        $this->assertSame($first->id, $first->hamper_group_id);
+        $this->assertSame($first->id, $copy->hamper_group_id);
+        $this->assertNull($alone->fresh()->hamper_group_id);
+
+        // Same customer, day and budget; one hamper, not paid, no photo.
+        $this->assertSame('Hetty Hamper', $copy->customer_name);
+        $this->assertSame('2026-12-22', $copy->wanted_on->toDateString());
+        $this->assertSame(1, $copy->hamper_count);
+        $this->assertEqualsWithDelta(60.0, (float) $copy->hamper_budget, 0.001);
+        $this->assertFalse($copy->isPaid());
+        $this->assertSame('card', $first->payment_status);
+
+        // Same contents, as lines of its own, with the hamper line for one.
+        $this->assertSame(
+            $first->items->pluck('product_code')->all(),
+            $copy->items->pluck('product_code')->all()
+        );
+        $this->assertEmpty(array_intersect($first->items->modelKeys(), $copy->items->modelKeys()));
+        $this->assertEqualsWithDelta(1.0, (float) $copy->items->firstWhere('section', 'hamper')->quantity, 0.001);
+        $this->assertEqualsWithDelta(3.0, (float) $first->items()->where('section', 'hamper')->value('quantity'), 0.001);
+
+        // The copy is changed on its own; the first is left as it was.
+        $this->actingAs($staff)->put(route('customer-requests.christmas.update', $copy), $this->hamperPayload([
+            'hamper_count' => '1',
+            'items' => [['product_code' => '5000000000055', 'product_name' => 'Oat drink', 'quantity' => '4', 'unit' => 'unit', 'section' => 'other']],
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertSame(2, $copy->items()->count());
+        $this->assertSame(3, $first->items()->count());
+        $this->assertSame($first->id, $copy->fresh()->hamper_group_id);
+
+        // Each page lists the other; an order that stands alone lists none.
+        $service = app(\App\Services\ChristmasOrderService::class);
+        $this->assertSame([$copy->id], $service->hamperSet($first)->modelKeys());
+        $this->assertSame([$first->id], $service->hamperSet($copy)->modelKeys());
+        $this->assertTrue($service->hamperSet($alone)->isEmpty());
+        $this->assertSame(0, CustomerRequest::hamperSetOf($alone)->count());
+
+        $this->actingAs($staff)->get(route('customer-requests.christmas.show', $copy))
+            ->assertOk()
+            ->assertSee("This customer's other hampers")
+            ->assertSee('3 hampers')
+            ->assertDontSee('Split off one');
+
+        $this->actingAs($staff)->get(route('customer-requests.christmas.index'))
+            ->assertOk()
+            ->assertSee('of 4 for this customer');
+
+        // A third joins the same set, whichever one it is copied from.
+        $this->actingAs($staff)->post(route('customer-requests.christmas.hampers.copy', $copy));
+        $this->assertSame(3, CustomerRequest::christmas()->where('hamper_group_id', $first->id)->count());
+    }
+
+    public function test_the_hamper_form_saves_and_opens_another_hamper_for_the_customer(): void
+    {
+        $staff = $this->staff();
+
+        $this->actingAs($staff)->get(route('customer-requests.christmas.hampers.create'))
+            ->assertOk()
+            ->assertSee('Save and add another hamper')
+            ->assertSee('How many like this');
+
+        // The fruit and veg form has no such button.
+        $this->actingAs($staff)->get(route('customer-requests.christmas.create'))
+            ->assertOk()
+            ->assertDontSee('Save and add another hamper');
+
+        $response = $this->actingAs($staff)->post(
+            route('customer-requests.christmas.store'),
+            $this->hamperPayload(['hamper_count' => '2', 'then' => 'another'])
+        );
+
+        [$first, $second] = CustomerRequest::christmas()->orderBy('id')->get()->all();
+        $response->assertRedirect(route('customer-requests.christmas.edit', $second));
+
+        $this->assertSame(2, $first->hamper_count);
+        $this->assertSame(1, $second->hamper_count);
+        $this->assertSame($first->id, $second->hamper_group_id);
+        $this->assertSame(3, $second->items()->count());
+
+        // Saving the second the same way makes a third in the same set.
+        $this->actingAs($staff)->put(
+            route('customer-requests.christmas.update', $second),
+            $this->hamperPayload(['hamper_count' => '1', 'items' => [], 'then' => 'another'])
+        )->assertSessionHasNoErrors();
+
+        $this->assertSame(3, CustomerRequest::christmas()->where('hamper_group_id', $first->id)->count());
+
+        // An ordinary save makes nothing more, and a fruit and veg order ignores the button's value.
+        $this->actingAs($staff)->put(route('customer-requests.christmas.update', $second), $this->hamperPayload(['hamper_count' => '1']));
+        $this->actingAs($staff)->post(route('customer-requests.christmas.store'), $this->payload([self::sprouts(1, 'kg')], ['then' => 'another']));
+        $this->assertSame(4, CustomerRequest::christmas()->count());
+    }
+
+    public function test_one_hamper_is_split_off_an_order_for_several(): void
+    {
+        $staff = $this->staff();
+        $this->actingAs($staff)->post(route('customer-requests.christmas.store'), $this->hamperPayload());
+        $order = CustomerRequest::christmas()->sole();
+        $this->actingAs($staff)->patch(route('customer-requests.christmas.stage', $order), ['stage' => 'packed']);
+
+        $response = $this->actingAs($staff)->post(route('customer-requests.christmas.hampers.split', $order));
+        $one = CustomerRequest::christmas()->whereKeyNot($order->id)->sole();
+        $response->assertRedirect(route('customer-requests.christmas.show', $one));
+
+        $order->refresh();
+        $this->assertSame(2, $order->hamper_count);
+        $this->assertEqualsWithDelta(2.0, (float) $order->items()->where('section', 'hamper')->value('quantity'), 0.001);
+        $this->assertSame('packed', $order->load('items')->packingState());
+
+        $this->assertSame(1, $one->hamper_count);
+        $this->assertSame($order->id, $one->hamper_group_id);
+        $this->assertSame('packed', $one->load('items')->packingState());
+
+        // Collected on its own; the others are still waiting.
+        $this->actingAs($staff)->patch(route('customer-requests.christmas.stage', $one), ['stage' => 'collected']);
+        $this->assertFalse($one->fresh()->isOpen());
+        $this->assertTrue($order->fresh()->isOpen());
+
+        // The totals still count three hampers' worth between them... less the one collected.
+        $cheese = collect(app(\App\Services\ChristmasOrderService::class)->totals()['matched'])->firstWhere('code', '5000000000048');
+        $this->assertSame('0.5 kg', $cheese['total']);
+
+        // A single hamper cannot be split, and neither can a fruit and veg order.
+        $this->actingAs($staff)->post(route('customer-requests.christmas.hampers.split', $one))->assertSessionHas('error');
+        $plain = $this->order([self::sprouts(1, 'kg')]);
+        $this->actingAs($staff)->post(route('customer-requests.christmas.hampers.split', $plain))->assertSessionHas('error');
+        $this->actingAs($staff)->post(route('customer-requests.christmas.hampers.copy', $plain))->assertSessionHas('error');
+        $this->assertSame(3, CustomerRequest::christmas()->count());
+    }
+
     public function test_totals_count_a_hampers_contents_once_per_hamper_and_leave_the_hamper_out(): void
     {
         $this->actingAs($this->staff())->post(route('customer-requests.christmas.store'), $this->hamperPayload());

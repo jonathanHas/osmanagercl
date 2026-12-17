@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **🎁 Hampers: different hampers for one customer** (2026-12-17)
+  - The hamper form has **Save and add another hamper**, so an order for several different hampers is taken one after the other without leaving the form.
+  - A hamper order's page has **Add another hamper**: a copy for the same customer that is then changed, packed, photographed, collected, paid for and sent to the till on its own. **Split off one** takes one hamper out of an order for several of the same.
+  - Each page lists the customer's other hampers, and the orders list says "of N for this customer". Migration `2026_12_17_000001`. See `docs/features/christmas-orders.md`.
 - **🎁 Hampers: send to the till, and sample hampers** (2026-12-15)
   - A hamper order has a new **Till** card: **Send to till** puts the order on the till's pinned tickets as a ready-made ticket at today's till prices (contents × number of hampers, € worth turned into a weight, bottle deposits added). Staff open it at any till, correct the weights and take payment; nothing is scanned. **Update on till** when the order changes, **Remove from till** to take it back. Typed lines with no till product are listed as "add at the till".
   - Once the ticket is paid, OS Manager finds the sale and marks the order Paid cash or Paid card, with the receipt number on the card. Checked when the order is opened and every five minutes (`till:sync-pins`).

@@ -1361,6 +1361,11 @@ Route::middleware('auth')->group(function () {
                     ->whereNumber('order')->name('stage');
                 Route::post('/{order}/cancel', [ChristmasOrderController::class, 'cancel'])
                     ->whereNumber('order')->name('cancel');
+                // One customer's hampers that differ: each its own hamper order, tied together as a set.
+                Route::post('/{order}/copy', [ChristmasOrderController::class, 'copyHamper'])
+                    ->whereNumber('order')->name('hampers.copy');
+                Route::post('/{order}/split', [ChristmasOrderController::class, 'splitHamper'])
+                    ->whereNumber('order')->name('hampers.split');
                 Route::get('/{order}/photo', [ChristmasOrderController::class, 'photo'])
                     ->whereNumber('order')->name('photo');
                 Route::post('/{order}/photo', [ChristmasOrderController::class, 'storePhoto'])

@@ -1,0 +1,64 @@
+id=f95c7fb1-95e5-4a86-8e69-a1f867d11a47
+type=0 number=0
+date=1671571033911
+customer=Orders
+properties={}
+lines=14
+line 0 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=fe74552b-6637-11eb-a454-10c37b4d894e attset=null multiply=1.0 price=1.89 name=Go Pure Classic chips rosemary 125g
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=null
+  attributes={product.barcode=8718781200152; product.categoryid=034; product.com=false; product.kitchen=false; product.name=Go Pure Classic chips rosemary 125g; product.service=false; product.taxcategoryid=002; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=2.3247
+line 1 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=b2a0c64d-599c-11ec-9ae1-10c37b4d894e attset=null multiply=1.0 price=1.87 name=Trafo Handcooked chips paprika 125g
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=null
+  attributes={product.barcode=8718754505659; product.categoryid=034; product.com=false; product.kitchen=false; product.name=Trafo Handcooked chips paprika 125g; product.service=false; product.taxcategoryid=002; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=2.3001
+line 2 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=8d4020ed-7193-11ed-ae2b-10c37b4d894e attset=null multiply=1.0 price=10.5 name=Grumpy Mule  Guatemala Pocola 227g
+  tax id=000 name=Tax Zero cat=000 custcat=null parent=null rate=0.0 cascade=false order=null
+  attributes={product.barcode=5060003730811; product.categoryid=080; product.com=false; product.kitchen=false; product.name=Grumpy Mule  Guatemala Pocola 227g; product.service=false; product.taxcategoryid=000; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=10.5
+line 3 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=5b2ae2dc-8717-11eb-a0de-10c37b4d894e attset=null multiply=1.0 price=3.6 name=Your Organic Nature Raisin and nuts mix 200g
+  tax id=000 name=Tax Zero cat=000 custcat=null parent=null rate=0.0 cascade=false order=null
+  attributes={product.barcode=8711521922727; product.categoryid=006; product.com=false; product.kitchen=false; product.name=Your Organic Nature Raisin and nuts mix 200g; product.service=false; product.taxcategoryid=000; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=3.6
+line 4 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=a7132373-2dbe-11ec-bed6-10c37b4d894e attset=null multiply=1.0 price=6.82 name=BoojaBooja ORG Chocolate Orange Truffles 8 Pack 92g
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=null
+  attributes={product.barcode=5060002043707; product.categoryid=846ec386-8fb0-4e82-96aa-830e5e46a7a3; product.com=false; product.kitchen=false; product.name=BoojaBooja ORG Chocolate Orange Truffles 8 Pack 92g; product.service=false; product.taxcategoryid=002; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=8.3886
+line 5 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=8d491043-7193-11ed-ae2b-10c37b4d894e attset=null multiply=1.0 price=8.69 name=Grumpy Mule  Brasil Daterra Sunrise 227g
+  tax id=000 name=Tax Zero cat=000 custcat=null parent=null rate=0.0 cascade=false order=null
+  attributes={product.barcode=5060003731795; product.categoryid=080; product.com=false; product.kitchen=false; product.name=Grumpy Mule  Brasil Daterra Sunrise 227g; product.service=false; product.taxcategoryid=000; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=8.69
+line 6 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=33e84253-420a-11eb-af1f-10c37b4d894e attset=null multiply=1.0 price=2.6 name=i Do! Green tea 20bgs
+  tax id=000 name=Tax Zero cat=000 custcat=null parent=null rate=0.0 cascade=false order=null
+  attributes={product.barcode=8711743560110; product.categoryid=017; product.com=false; product.kitchen=false; product.name=i Do! Green tea 20bgs; product.service=false; product.taxcategoryid=000; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=2.6
+line 7 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=54e50da8-43c6-11ec-bfcb-10c37b4d894e attset=null multiply=1.0 price=6.82 name=BoojaBooja ORG Chocolate Salted Caramel Truffles 8 92g
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=null
+  attributes={product.barcode=5060002043776; product.categoryid=846ec386-8fb0-4e82-96aa-830e5e46a7a3; product.com=false; product.kitchen=false; product.name=BoojaBooja ORG Chocolate Salted Caramel Truffles 8 92g; product.service=false; product.taxcategoryid=002; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=8.3886
+line 8 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=a0b04a34-f070-11eb-8a21-10c37b4d894e attset=null multiply=1.0 price=5.99 name=Clipper Everyday Tea 100 bags
+  tax id=000 name=Tax Zero cat=000 custcat=null parent=null rate=0.0 cascade=false order=null
+  attributes={product.barcode=5021991940972; product.categoryid=017; product.com=false; product.kitchen=false; product.name=Clipper Everyday Tea 100 bags; product.service=false; product.taxcategoryid=000; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=5.99
+line 9 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=0cdc607d-6056-11ed-ae2b-10c37b4d894e attset=null multiply=1.0 price=3.61 name=Zonnemaire Old Dutch pepernoten 200g
+  tax id=001 name=Tax Reduced cat=001 custcat=null parent=null rate=0.135 cascade=false order=null
+  attributes={product.barcode=8715061862345; product.categoryid=052; product.com=false; product.kitchen=false; product.name=Zonnemaire Old Dutch pepernoten 200g; product.service=false; product.taxcategoryid=001; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=4.09735
+line 10 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=bc903ffa-c088-11ec-9498-10c37b4d894e attset=null multiply=1.0 price=3.59 name=Yogi Tea For the senses Pure Happiness 17 bags
+  tax id=000 name=Tax Zero cat=000 custcat=null parent=null rate=0.0 cascade=false order=null
+  attributes={product.barcode=4012824405714; product.categoryid=017; product.com=false; product.kitchen=false; product.name=Yogi Tea For the senses Pure Happiness 17 bags; product.service=false; product.taxcategoryid=000; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=3.59
+line 11 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=e81e0a22-cf8f-11eb-8d64-10c37b4d894e attset=null multiply=1.0 price=2.7 name=Your Organic Nature Roasted pumpkin seeds 200g
+  tax id=000 name=Tax Zero cat=000 custcat=null parent=null rate=0.0 cascade=false order=null
+  attributes={product.barcode=8711521946549; product.categoryid=006; product.com=false; product.kitchen=false; product.name=Your Organic Nature Roasted pumpkin seeds 200g; product.service=false; product.taxcategoryid=000; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=2.7
+line 12 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=4f27e99e-c3aa-11e7-b959-10c37b4d894e attset=null multiply=1.0 price=7.95 name=Birr Honey 340g not organic
+  tax id=000 name=Tax Zero cat=000 custcat=null parent=null rate=0.0 cascade=false order=null
+  attributes={product.categoryid=045; product.com=false; product.kitchen=false; product.name=Birr Honey 340g not organic; product.service=false; product.taxcategoryid=000; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=7.95
+line 13 ticket=f95c7fb1-95e5-4a86-8e69-a1f867d11a47 product=8605f92a-9d57-4936-826e-fe0b3260c9c9 attset=null multiply=1.0 price=4.065040650406504 name=Hamper Wrap
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=null
+  attributes={product.categoryid=033; product.com=false; product.kitchen=false; product.name=Hamper Wrap; product.service=false; product.taxcategoryid=002; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=5.0
+total=76.11935000000001
+name=(09:17 911) - Orders

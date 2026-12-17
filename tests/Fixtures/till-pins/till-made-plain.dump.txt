@@ -1,0 +1,56 @@
+id=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d
+type=0 number=0
+date=1671565984120
+customer=null
+properties={}
+lines=12
+line 0 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=d32d76c1-a82d-11eb-88a8-10c37b4d894e attset=null multiply=1.0 price=3.21 name=Buiteman Cheese biscuits Gouda cheese 125g
+  tax id=001 name=Tax Reduced cat=001 custcat=null parent=null rate=0.135 cascade=false order=null
+  attributes={product.barcode=8710873002088; product.categoryid=052; product.com=false; product.kitchen=false; product.name=Buiteman Cheese biscuits Gouda cheese 125g; product.service=false; product.taxcategoryid=001; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=3.64335
+line 1 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=035c23f1-5eed-418f-b2e4-cd4e897d1db7 attset=null multiply=1.0 price=1.06 name=Vivani Black Cherry 35g
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=null
+  attributes={product.barcode=4044889002522; product.categoryid=846ec386-8fb0-4e82-96aa-830e5e46a7a3; product.com=false; product.kitchen=false; product.name=Vivani Black Cherry 35g; product.service=false; product.taxcategoryid=002; product.texttip=Vivani Black Cherry 35g; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=1.3038
+line 2 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=15c6b5ac-3e21-11eb-8aac-10c37b4d894e attset=null multiply=1.0 price=2.6 name=van TON Fig Chutney 190g
+  tax id=000 name=Tax Zero cat=000 custcat=null parent=null rate=0.0 cascade=false order=null
+  attributes={product.barcode=8712144000021; product.categoryid=010; product.com=false; product.kitchen=false; product.name=van TON Fig Chutney 190g; product.service=false; product.taxcategoryid=000; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=2.6
+line 3 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=5b8e6c10-1e2d-4095-8712-e6057616fce7 attset=null multiply=1.0 price=1.59 name=Booja Booja Hazelnut Crunch Truffles 2 pack
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=null
+  attributes={product.barcode=5060002043035; product.categoryid=846ec386-8fb0-4e82-96aa-830e5e46a7a3; product.com=false; product.kitchen=false; product.name=Booja Booja Hazelnut Crunch Truffles 2 pack; product.service=false; product.taxcategoryid=002; product.texttip=Booja Booja Hazelnut Crunch Truffles (chilled) 2 pack; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=1.9557
+line 4 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=6bd63e5d-5974-11ea-9f72-10c37b4d894e attset=null multiply=1.0 price=1.59 name=Booja Booja Almond Salted Caramel Truffles 2 pack
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=null
+  attributes={product.barcode=5060002043042; product.categoryid=846ec386-8fb0-4e82-96aa-830e5e46a7a3; product.com=false; product.kitchen=false; product.name=Booja Booja Almond Salted Caramel Truffles 2 pack; product.service=false; product.taxcategoryid=002; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=1.9557
+line 5 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=55073885-699b-11ed-ae2b-10c37b4d894e attset=null multiply=1.0 price=0.96 name=Saveurs and Nature Cocolate Santa 10g
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=null
+  attributes={product.barcode=3760077181787; product.categoryid=031; product.com=false; product.kitchen=false; product.name=Saveurs and Nature Cocolate Santa 10g; product.service=false; product.taxcategoryid=002; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=1.1807999999999998
+line 6 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=dec054c4-6f46-11ed-ae2b-10c37b4d894e attset=null multiply=1.0 price=2.9 name=Spumadoro Panettone 100g
+  tax id=001 name=Tax Reduced cat=001 custcat=null parent=null rate=0.135 cascade=false order=null
+  attributes={product.barcode=8006073274937; product.categoryid=031; product.com=false; product.kitchen=false; product.name=Spumadoro Panettone 100g; product.service=false; product.taxcategoryid=001; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=3.2915
+line 7 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=e81d1f1b-ecb0-11ec-ba15-10c37b4d894e attset=null multiply=1.0 price=3.52 name=NEOGOURMETS Fig Hazelnut biscuits 100g
+  tax id=001 name=Tax Reduced cat=001 custcat=null parent=null rate=0.135 cascade=false order=null
+  attributes={product.barcode=3770013887383; product.categoryid=028; product.com=false; product.kitchen=false; product.name=NEOGOURMETS Fig Hazelnut biscuits 100g; product.service=false; product.taxcategoryid=001; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=3.9952
+line 8 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=ad6ed421-218d-11ea-aae4-10c37b4d894e attset=null multiply=1.0 price=1.9105 name=Landgarten Raspberries in chocolate 50g
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=null
+  attributes={product.barcode=9004998901326; product.categoryid=846ec386-8fb0-4e82-96aa-830e5e46a7a3; product.com=false; product.kitchen=false; product.name=Landgarten Raspberries in chocolate 50g; product.service=false; product.taxcategoryid=002; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=2.349915
+line 9 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=4ed56e4c-5afe-43df-b593-8248106e742c attset=null multiply=1.0 price=2.73 name=Crich Crackers EV Olive Oil
+  tax id=001 name=Tax Reduced cat=001 custcat=null parent=null rate=0.135 cascade=false order=null
+  attributes={product.barcode=8008620050506; product.categoryid=052; product.com=false; product.kitchen=false; product.name=Crich Crackers EV Olive Oil; product.service=false; product.taxcategoryid=001; product.texttip=Crich Crackers EV Olive Oil; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=3.09855
+line 10 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=8605f92a-9d57-4936-826e-fe0b3260c9c9 attset=null multiply=1.0 price=4.065040650406504 name=Hamper Wrap
+  tax id=002 name=Tax Standard cat=002 custcat=null parent=null rate=0.23 cascade=false order=null
+  attributes={product.categoryid=033; product.com=false; product.kitchen=false; product.name=Hamper Wrap; product.service=false; product.taxcategoryid=002; product.texttip=; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=5.0
+line 11 ticket=68dc76f5-20fb-4950-8f91-2f4ebaaefe6d product=xxx999_999xxx_x9x9x9 attset=null multiply=1.0 price=0.001 name=5
+  tax id=000 name=Tax Zero cat=000 custcat=null parent=null rate=0.0 cascade=false order=null
+  attributes={product.com=false; product.kitchen=false; product.name=5; product.service=false; product.taxcategoryid=000; product.verpatrib=false; product.vprice=false; product.warranty=false; }
+  value=0.001
+total=30.375515
+name=(07:53 120)

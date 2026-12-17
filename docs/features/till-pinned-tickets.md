@@ -80,6 +80,49 @@ Every push is a row in `till_pins` (`App\Models\TillPin`); its `uuid` is the `SH
 
 Checked on 2026-12-15 with Java 8 and Java 11: the sample; a ticket fetched back from MySQL 5.7 after a push; emoji, 80 KB strings, 30 properties and 61 lines.
 
+## The Till section (back end only so far)
+
+Being built in stages; the screens are waiting on mock-ups. What exists is the code behind them, with tests and no routes.
+
+### Baskets
+
+A basket (`till_baskets`, `till_basket_lines`) is a customer's shopping scanned on a phone or rung up on a till-style screen. `TillBasketService` builds it; `TillPinService::pushBasket()` sends it, and from there it is followed like a hamper ticket (`refresh()`, `remove()`, `sync()` take any pin).
+
+- A `till_pins` row now belongs to a hamper order or sample (`customer_request_id`) **or** a basket (`till_basket_id`); one of the two is set. Basket lines are stamped `osm.basket` in place of `osm.order`.
+- Ticket name: `Scan 14 - Mary (Katelyn 10:42)`. The number is counted per day; the name in the middle is there only when somebody typed one. An update keeps the name the ticket was sent under.
+- **Barcodes** (`lookup()`): the till looks a code up in `PRODUCTS.CODE` only, whether or not the product has a button, and so does this. A supplier's case barcode (`supplier_link.OuterCode`) is recognised and reported as a case, never added by itself.
+- **Not found**: `addUnknown()` keeps the barcode, and the ticket carries a €0 line `NOT FOUND <barcode>` with no product (as uniCenta's own typed-in lines have none) and `product.service` on, so nothing happens to stock. Whoever takes the payment deletes it and rings up the item.
+- **Weighed products**: `ISSCALE` is off on every product and the till has no scale, so a product is asked for as a weight when its `vegDetails` unit is kg or its category is in `till.weighed_categories` (`TILL_WEIGHED_CATEGORIES`, default `032` Cheese). A counted product scanned again adds to its line; each weighing is its own line.
+- A barcode with a weight or price inside it (13 digits starting 20 to 25, 28 or 02) is **not** decoded. The till's own handling of these is unreliable (a weight prefix multiplies the weight in twice), only five products have such a code and none is sold by scanning one.
+- A basket can be changed until it is sold or abandoned; it is not abandoned while its ticket is on the till.
+
+### Pricing
+
+`TillTicketBuilder` holds what used to be the body of `TillPinService::preview()`: `TicketRow`s in (product code, quantity, unit), till lines out. Hamper orders and baskets both go through it, so prices, tax, line properties and deposit lines are worked out in one place.
+
+### Everything on the pinned list
+
+`PinnedTicketList::all()` lists every row of `SHAREDTICKETS`, ours and those pinned at a till: name, when it was pinned, the customer account if a till put one on it, lines, total, and our `TillPin` when the id is one we sent. It reads the till whether or not `TILL_PINS_ENABLED` is on, and writes nothing.
+
+- `SHAREDTICKETS` has no date column. A ticket's age is the date inside its content, so the list depends on `SharedTicketDecoder`.
+- `SharedTicketDecoder` is a plain reader of a Java object stream (the stream describes its own classes, so there is no class table) plus the part that knows 3.91.3: the order `TicketInfo.writeExternal()` writes in, and the field names of the line, tax and customer classes. uniCenta 5.0 needs that part checked again.
+- A ticket it cannot read is listed by name with nothing else, and stays on the till untouched.
+- Checked against the real classes: the 11 till-made tickets in the dev till's `sharedtickets_bak` (December 2022, one without a customer account) decode to exactly what `Dump` prints. Two of them are the fixtures `till-made-plain.bin` and `till-made-customer.bin`, each with its dump.
+
+### The button screen
+
+`TillCatalogue` gives the till's own buttons by the till's rules (3.91.3 `DataLogicSales`): root buttons are categories with no parent and `CATSHOWNAME` on, by name; all of a category's children show under it; a product has a button when it has a `PRODUCTS_CAT` row, in `CATORDER` then name. A category with no button product in or under it is left out. On the October snapshot that is 14 root buttons and 415 products. It never reads an `IMAGE` blob; pictures are for the screen to ask for by URL (`ProductImageUrls`).
+
+`TillProductBrowser::categories()` (used by customer invoicing) is a different list: it ignores `CATSHOWNAME`.
+
+### Permissions
+
+`till.use` (build and send a basket) and `till.pins.view` (see the pinned list), both for employees, managers and admins (migration `2026_12_17_000003`). Nothing checks them yet.
+
+### Not built yet
+
+Routes and screens (after the mock-ups), removing tickets pinned at a till, and the office extras.
+
 ## Sample hampers
 
 A sample hamper is a customer request of type `hamper_sample` (`CustomerRequest::TYPE_HAMPER_SAMPLE`): `customer_name` holds its name, `hamper_count` is always 1, `hamper_budget` is the price to aim for, with contents and a photo as on a hamper order. No customer, collection day or payment.
@@ -93,6 +136,8 @@ A sample hamper is a customer request of type `hamper_sample` (`CustomerRequest:
 
 - `App\Services\Till\TillPinService`: `preview()`, `push()`, `refresh()`, `remove()`, `states()`, `sync()`, `card()` (the Till card's data), `orderStates()` (pills on lists).
 - `App\Services\Till\SharedTicketEncoder`, `TillTicketLine`, `TillTax`.
+- `App\Services\Till\TillTicketBuilder`, `TicketRow`; `TillBasketService`, `TillCatalogue`, `PinnedTicketList`; `SharedTicketDecoder`, `DecodedTicket`, `DecodedTicketLine`.
+- `App\Models\TillBasket`, `TillBasketLine`; migrations `2026_12_17_000002_create_till_baskets_tables`, `2026_12_17_000003_add_till_permissions`.
 - `App\Models\TillPin`, `App\Models\POS\SharedTicket`; migration `2026_12_15_000001_create_till_pins_table`.
 - `App\Http\Controllers\TillPinController`, `SampleHamperController`; `App\Console\Commands\SyncTillPins`.
 - Views: `resources/views/shop/christmas/partials/till-card.blade.php`, `samples/index.blade.php`, `samples/show.blade.php`. No new CSS or JavaScript.
@@ -101,6 +146,8 @@ A sample hamper is a customer request of type `hamper_sample` (`CustomerRequest:
 ## Testing
 
 - `tests/Unit/SharedTicketEncoderTest.php` (5): the fixture bytes, class descriptors written once, characters outside the basic plane.
+- `tests/Unit/SharedTicketDecoderTest.php` (5): the till-made fixtures against their dumps, the encoder read back, anything else refused.
+- `tests/Feature/Shop/TillBasketTest.php` (9): day numbers, what a barcode is, adding up and weighing, the ticket a basket becomes (read back with the decoder), update and take back, finding the sale, the switch, the pinned list with till-made tickets, the buttons by the till's rules.
 - `tests/Feature/Shop/TillPinTest.php` (16): what goes on the ticket (× hampers, € worth, tax rate, full price, deposit line, lines left off), the switch, one ticket per order, update and remove touching only our own row, a ticket open at a till, finding the sale (refund ignored, cash / card / split), sample hampers end to end and kept out of everything else, permissions.
 
 ## Limitations
