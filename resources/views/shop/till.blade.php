@@ -21,6 +21,17 @@
             <p class="shop-notice"><x-shop.icon name="info" size="sm" />Sending to the till is switched off. You can build a basket, but not send it.</p>
         @endunless
 
+        {{-- Today's baskets as a strip, on screens wide enough for the till layout. --}}
+        <nav class="shop-till__strip" aria-label="Today's baskets" x-show="today.length" x-cloak>
+            <template x-for="b in today" :key="b.id">
+                <button class="shop-till__chip" type="button" :aria-current="b.id === basket?.id ? 'true' : null" :disabled="busy" @click="open(b)">
+                    <span class="shop-till__chipname" x-text="b.number + (b.label ? ' · ' + b.label : '')"></span>
+                    <span class="shop-till__chipmeta" x-text="(b.total !== null ? money(b.total) + ' · ' : '') + b.state_label"></span>
+                </button>
+            </template>
+            <button class="shop-till__chip shop-till__chip--new" type="button" x-show="basket" :disabled="busy" @click="fresh()"><x-shop.icon name="plus" size="sm" />New basket</button>
+        </nav>
+
         {{-- Where the basket's ticket stands, once it has been sent. --}}
         <section class="shop-card shop-till__sent" x-show="sent" x-cloak :class="'is-' + state">
             <div class="shop-between">
@@ -36,7 +47,7 @@
             <div class="shop-inline">
                 <button class="shop-btn shop-btn--primary" type="button" x-show="basket?.stale" x-cloak :disabled="busy" @click="updateTicket()">Update the ticket</button>
                 <button class="shop-btn shop-btn--secondary" type="button" x-show="state === 'pinned'" x-cloak :disabled="busy" @click="takeBack()">Remove from till</button>
-                <a class="shop-btn shop-btn--secondary" href="{{ route('shop.till.index') }}"><x-shop.icon name="plus" size="sm" />New basket</a>
+                <button class="shop-btn shop-btn--secondary" type="button" :disabled="busy" @click="fresh()"><x-shop.icon name="plus" size="sm" />New basket</button>
             </div>
         </section>
 
@@ -195,7 +206,7 @@
             </div>
         </section>
 
-        <section class="shop-stack shop-stack--tight" x-show="today.length" x-cloak>
+        <section class="shop-stack shop-stack--tight shop-till__today" x-show="today.length" x-cloak>
             <div class="shop-between">
                 <h2 class="shop-subtitle">Today&rsquo;s baskets</h2>
                 @if ($canSeePinned)
@@ -204,7 +215,7 @@
             </div>
             <div class="shop-list">
                 <template x-for="b in today" :key="b.id">
-                    <a class="shop-row" :href="basketLink(b)" :aria-current="b.id === basket?.id ? 'true' : null">
+                    <a class="shop-row" :href="basketLink(b)" :aria-current="b.id === basket?.id ? 'true' : null" @click.prevent="open(b)">
                         <span class="shop-row__main">
                             <span class="shop-row__title" x-text="b.number + (b.label ? ' · ' + b.label : '')"></span>
                             <span class="shop-row__meta" x-text="b.time + ' · ' + plural(b.lines, 'line') + (b.total !== null ? ' · ' + money(b.total) : '') + (b.payment ? ' · ' + b.payment : '')"></span>

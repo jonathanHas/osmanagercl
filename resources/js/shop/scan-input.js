@@ -54,8 +54,9 @@ export default () => ({
         return document.getElementById('shop-root')?.classList.contains('is-touch') ?? false;
     },
 
+    /** Never scroll to the field: on a long page that would pull the screen away from what was just tapped. */
     focus() {
-        requestAnimationFrame(() => this.$refs.input?.focus());
+        requestAnimationFrame(() => this.$refs.input?.focus({ preventScroll: true }));
     },
 
     /**
@@ -161,7 +162,7 @@ export default () => ({
      */
     refocus(event) {
         const to = event.relatedTarget;
-        if (to && ['input', 'textarea', 'select', 'button'].includes(to.tagName?.toLowerCase())) {
+        if (to && ['input', 'textarea', 'select', 'button', 'a'].includes(to.tagName?.toLowerCase())) {
             return;
         }
 

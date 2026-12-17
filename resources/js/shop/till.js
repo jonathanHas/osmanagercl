@@ -153,6 +153,54 @@ export default () => mix(productImages(), productTypeahead(), {
         return `${this.$root.dataset.indexUrl}?basket=${b.id}`;
     },
 
+    /** Switch to another of today's baskets where the person stands: no reload. */
+    async open(b) {
+        if (b.id === this.basket?.id) {
+            this.showTicket();
+
+            return;
+        }
+
+        const data = await this.call('GET', this.$root.dataset.basketUrl.replace('__B__', b.id));
+
+        if (! data) {
+            return;
+        }
+
+        this.reset();
+        this.basket = null;
+        this.take(data);
+        this.label = data.basket.label ?? '';
+        this.showTicket();
+    },
+
+    /** Start an empty basket, leaving the current one as it is. */
+    fresh() {
+        this.reset();
+        this.basket = null;
+        this.label = '';
+        window.history.replaceState(null, '', this.$root.dataset.indexUrl);
+        this.showTicket();
+    },
+
+    /** Drop whatever was half done on the basket being left. */
+    reset() {
+        this.prompt = null;
+        this.finding = false;
+        this.selected = null;
+        this.pad = '';
+        this.padOpen = false;
+    },
+
+    /** Bring the ticket into view, only when it is off the screen (the list sits below it on a phone). */
+    showTicket() {
+        const top = this.$root.getBoundingClientRect().top;
+
+        if (top < 0) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+    },
+
     /**
      * One request. Resolves to the answer, or null after telling the person why
      * not: the server's own sentence for a refusal, a plain one otherwise.
@@ -192,6 +240,31 @@ export default () => mix(productImages(), productTypeahead(), {
         }
     },
 
+    /** Keep today's list in step with a basket the server did not send the list for. */
+    listed(basket) {
+        const at = this.today.findIndex((b) => b.id === basket.id);
+        const was = at < 0 ? null : this.today[at];
+        const row = {
+            time: new Date().toLocaleTimeString('en-IE', { hour: '2-digit', minute: '2-digit', hour12: false }),
+            total: null,
+            payment: null,
+            mine: true,
+            ...was,
+            id: basket.id,
+            number: basket.number,
+            label: basket.label,
+            state: basket.state,
+            state_label: basket.state_label,
+            lines: basket.count,
+        };
+
+        if (! was && ! row.lines) {
+            return;
+        }
+
+        this.today = was ? this.today.map((b, i) => (i === at ? row : b)) : [row, ...this.today];
+    },
+
     /** Take the server's picture of the basket (and of today, when it sends one). */
     take(data) {
         if (data.basket) {
@@ -207,6 +280,8 @@ export default () => mix(productImages(), productTypeahead(), {
 
         if (data.today) {
             this.today = data.today;
+        } else if (data.basket) {
+            this.listed(data.basket);
         }
 
         if (! this.lines.some((l) => l.id === this.selected)) {
@@ -461,8 +536,11 @@ export default () => mix(productImages(), productTypeahead(), {
     },
 
     async abandon() {
-        if (await this.call('POST', this.basketUrl('/abandon'))) {
-            window.location.assign(this.$root.dataset.indexUrl);
+        const data = await this.call('POST', this.basketUrl('/abandon'));
+
+        if (data) {
+            this.fresh();
+            this.take(data);
         }
     },
 

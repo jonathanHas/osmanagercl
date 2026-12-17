@@ -84,9 +84,12 @@ class TillController extends Controller
         });
     }
 
-    public function show(TillBasket $basket): JsonResponse
+    public function show(Request $request, TillBasket $basket): JsonResponse
     {
-        return $this->answer(fn () => ['basket' => $this->screen->basket($basket)]);
+        return $this->answer(fn () => [
+            'basket' => $this->screen->basket($basket),
+            'today' => $this->screen->today($request->user()),
+        ]);
     }
 
     /**
