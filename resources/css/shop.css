@@ -1011,6 +1011,9 @@ textarea.shop-input { min-height: 112px; padding: 14px 20px; border-radius: var(
 .shop .shop-pinned__total { font-size: var(--shop-fs-lg); font-weight: var(--shop-fw-heavy); font-variant-numeric: tabular-nums; text-align: right; }
 .shop .shop-pinned__tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--shop-space-2); }
 .shop .shop-pinned__lines { border-top: 1px solid var(--shop-line); padding: var(--shop-space-2) var(--shop-space-4) var(--shop-space-4); }
+.shop .shop-pinned__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--shop-space-3); padding-top: var(--shop-space-3); }
+.shop .shop-pinned__ticket.is-unreadable .shop-pinned__lines:empty { display: none; }
+@media (max-width: 599px) { .shop .shop-pinned__tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: var(--shop-radius-lg); } .shop .shop-pinned__tabs > .shop-seg__opt { padding: 0 8px; } }
 .shop .shop-pinned__line { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: var(--shop-space-3); padding: 6px 0; font-size: var(--shop-fs-sm); }
 .shop .shop-pinned__line + .shop-pinned__line { border-top: 1px dashed var(--shop-line); }
 .shop .shop-pinned__line > :first-child { color: var(--shop-ink-2); font-variant-numeric: tabular-nums; }

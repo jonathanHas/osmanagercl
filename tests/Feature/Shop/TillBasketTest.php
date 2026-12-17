@@ -5,6 +5,7 @@ namespace Tests\Feature\Shop;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\TillPin;
+use App\Models\TillStoredTicket;
 use App\Models\User;
 use App\Services\Till\PinnedTicketList;
 use App\Services\Till\SharedTicketDecoder;
@@ -683,12 +684,116 @@ class TillBasketTest extends TestCase
             ->assertSee('30.38')
             ->assertSee('Pinned at a till')
             ->assertSee('could not be read')
-            // No way to remove anything from here yet.
-            ->assertDontSee('Remove');
+            // Without till.pins.store nothing can be moved.
+            ->assertDontSee('Take off the till');
 
         $this->get(route('shop.till.pinned', ['from' => 'osm']))->assertOk()->assertDontSee('Jessika')->assertSee('No tickets of this kind');
 
         // Without till.use the back button goes Home, not to the Till screen.
         $this->get(route('shop.till.pinned'))->assertSee(route('shop.home'));
+    }
+
+    public function test_a_till_made_ticket_is_kept_here_and_put_back_as_it_was(): void
+    {
+        $this->actingAs($user = $this->tillStaff(['till.pins.view', 'till.pins.store']));
+
+        $bytes = file_get_contents(dirname(__DIR__, 2).'/Fixtures/till-pins/till-made-customer.bin');
+        $row = ['ID' => 't-2', 'NAME' => 'Jon - (09:17 911) - Orders', 'CONTENT' => $bytes, 'APPUSER' => 'u-7', 'PICKUPID' => 3];
+        DB::connection('pos')->table('SHAREDTICKETS')->insert($row);
+
+        $hash = TillPinService::contentHash($bytes);
+        $this->get(route('shop.till.pinned'))->assertOk()->assertSee('Take off the till and keep here')->assertSee($hash);
+
+        $this->post(route('shop.till.pinned.keep', 't-2'), ['hash' => $hash])
+            ->assertRedirect(route('shop.till.pinned', ['from' => 'kept']))
+            ->assertSessionHas('success');
+
+        $this->assertNull($this->pinned('t-2'));
+        $stored = TillStoredTicket::sole();
+        $this->assertSame($bytes, $stored->bytes());
+        $this->assertSame($hash, $stored->content_hash);
+        $this->assertSame(['t-2', 'Jon - (09:17 911) - Orders', 'u-7', 3], [$stored->ticket_id, $stored->name, $stored->app_user, $stored->pickup_id]);
+        $this->assertSame(['76.12', 14, $user->id], [$stored->total, $stored->line_count, $stored->stored_by]);
+        $this->assertSame('2026-12-17 10:42', $stored->stored_at->format('Y-m-d H:i'));
+
+        // Listed under Kept here with its contents, read from the kept bytes.
+        $this->get(route('shop.till.pinned', ['from' => 'kept']))
+            ->assertOk()
+            ->assertSee('Jon - (09:17 911) - Orders')
+            ->assertSee('76.12')
+            ->assertSee('Taken off the till Thu 17 Dec, 10:42 by Katelyn Byrne')
+            ->assertSee('Put back on the till');
+        $this->get(route('shop.till.pinned'))->assertDontSee('Jon - (09:17 911) - Orders');
+
+        $this->travel(2)->hours();
+        $this->post(route('shop.till.kept.put-back', $stored))
+            ->assertRedirect(route('shop.till.pinned', ['from' => 'till']))
+            ->assertSessionHas('success');
+
+        // The till's row is back exactly as it was.
+        $this->assertEquals($row, (array) $this->pinned('t-2'));
+        $stored->refresh();
+        $this->assertSame([$user->id, '12:42'], [$stored->restored_by, $stored->restored_at->format('H:i')]);
+        $this->assertSame(0, TillStoredTicket::kept()->count());
+
+        // Once only.
+        $this->post(route('shop.till.kept.put-back', $stored))->assertSessionHas('error');
+        $this->assertSame(1, DB::connection('pos')->table('SHAREDTICKETS')->count());
+    }
+
+    public function test_a_ticket_is_left_alone_when_it_is_not_the_one_that_was_looked_at(): void
+    {
+        $this->actingAs($user = $this->tillStaff(['till.use', 'till.pins.view', 'till.pins.store']));
+
+        $fixtures = dirname(__DIR__, 2).'/Fixtures/till-pins/';
+        $seen = file_get_contents($fixtures.'till-made-plain.bin');
+        DB::connection('pos')->table('SHAREDTICKETS')->insert(['ID' => 't-1', 'NAME' => 'Jessika - (07:53 120)', 'CONTENT' => $seen, 'PICKUPID' => 0]);
+
+        // A till opened it and pinned it again with something added.
+        DB::connection('pos')->table('SHAREDTICKETS')->where('ID', 't-1')->update(['CONTENT' => file_get_contents($fixtures.'till-made-customer.bin')]);
+        $this->post(route('shop.till.pinned.keep', 't-1'), ['hash' => TillPinService::contentHash($seen)])->assertSessionHas('error');
+
+        // Gone from the till altogether.
+        $this->post(route('shop.till.pinned.keep', 't-9'), ['hash' => TillPinService::contentHash($seen)])->assertSessionHas('error');
+
+        // One of ours: it has its own Remove.
+        $basket = $this->baskets()->open($user);
+        $this->baskets()->add($basket, self::DRINK, 1, $user);
+        $pin = $this->till()->pushBasket($basket, $user);
+        $this->post(route('shop.till.pinned.keep', $pin->uuid), ['hash' => TillPinService::contentHash($this->pinned($pin->uuid)->CONTENT)])
+            ->assertSessionHas('error');
+
+        $this->assertSame(0, TillStoredTicket::count());
+        $this->assertSame(2, DB::connection('pos')->table('SHAREDTICKETS')->count());
+
+        // A ticket that cannot be read is still kept and put back byte for byte.
+        DB::connection('pos')->table('SHAREDTICKETS')->insert(['ID' => 't-3', 'NAME' => 'Unreadable', 'CONTENT' => 'not a ticket', 'PICKUPID' => 0]);
+        $this->post(route('shop.till.pinned.keep', 't-3'), ['hash' => TillPinService::contentHash('not a ticket')])->assertSessionHas('success');
+        $stored = TillStoredTicket::sole();
+        $this->assertNull($stored->total);
+
+        // While something with its id is on the till it is not put back over it.
+        DB::connection('pos')->table('SHAREDTICKETS')->insert(['ID' => 't-3', 'NAME' => 'Another', 'CONTENT' => 'x', 'PICKUPID' => 0]);
+        $this->post(route('shop.till.kept.put-back', $stored))->assertSessionHas('error');
+        $this->assertSame('Another', $this->pinned('t-3')->NAME);
+        $this->assertNull($stored->fresh()->restored_at);
+    }
+
+    public function test_keeping_and_putting_back_need_the_permission_and_the_switch(): void
+    {
+        $this->actingAs($this->tillStaff(['till.pins.view']));
+
+        DB::connection('pos')->table('SHAREDTICKETS')->insert(['ID' => 't-3', 'NAME' => 'Unreadable', 'CONTENT' => 'not a ticket', 'PICKUPID' => 0]);
+        $hash = TillPinService::contentHash('not a ticket');
+
+        $this->post(route('shop.till.pinned.keep', 't-3'), ['hash' => $hash])->assertForbidden();
+
+        $this->actingAs($this->tillStaff(['till.pins.view', 'till.pins.store']));
+        Config::set('till.pins_enabled', false);
+
+        $this->get(route('shop.till.pinned'))->assertOk()->assertDontSee('Take off the till');
+        $this->post(route('shop.till.pinned.keep', 't-3'), ['hash' => $hash])->assertSessionHas('error');
+        $this->assertNotNull($this->pinned('t-3'));
+        $this->assertSame(0, TillStoredTicket::count());
     }
 }

@@ -10,6 +10,7 @@ use App\Models\POS\TicketLine;
 use App\Models\TillBasket;
 use App\Models\TillBasketLine;
 use App\Models\TillPin;
+use App\Models\TillStoredTicket;
 use App\Models\User;
 use App\Support\PosProductAttributes;
 use DomainException;

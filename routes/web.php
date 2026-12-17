@@ -164,6 +164,11 @@ Route::middleware('auth')->group(function () {
         Route::get('/till/pinned', [\App\Http\Controllers\Shop\TillController::class, 'pinned'])
             ->middleware('permission:till.pins.view')
             ->name('till.pinned');
+        // Taking a till's own ticket off the pinned list (kept here) and putting it back.
+        Route::middleware('permission:till.pins.store')->group(function () {
+            Route::post('/till/pinned/{ticket}/keep', [\App\Http\Controllers\Shop\TillController::class, 'keep'])->name('till.pinned.keep');
+            Route::post('/till/kept/{stored}/put-back', [\App\Http\Controllers\Shop\TillController::class, 'putBack'])->name('till.kept.put-back');
+        });
 
         // Supplier order review (order_clean cycle 1). Narrower than the office's
         // orders.manage: review, adjust quantities on drafts, export.

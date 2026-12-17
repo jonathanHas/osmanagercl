@@ -97,7 +97,17 @@ The server owns the basket. Every action posts to a `shop.till.*` endpoint on `S
 
 Once sent, a banner shows the number to tell the customer and where the ticket stands. The basket can still be changed while it is pinned; the screen then offers *Update the ticket*. A sold basket is locked.
 
-The pinned list page is read only.
+### Taking a till's ticket off the till, and putting it back
+
+On the pinned list a ticket that a till pinned opens to show *Take off the till and keep here* (permission `till.pins.store`, all shop staff; hidden while `TILL_PINS_ENABLED` is off). Nothing is deleted outright:
+
+- `TillPinService::store()` copies the till's `SHAREDTICKETS` row into `till_stored_tickets` (id, name, `APPUSER`, `PICKUPID` and the content as base64, with its SHA-256, who and when), then deletes the row.
+- The page sends the hash of the ticket it showed, and the delete is conditional on the content, so a ticket a till has opened and pinned again since is refused and left alone. If the delete removes nothing, the copy is dropped.
+- *Kept here* lists kept tickets, read from the kept bytes. `TillPinService::restore()` checks the copy against its hash and inserts the row back unchanged (refused if that id is on the till again). The record stays, with who put it back and when.
+- Tickets this app sent are not kept this way: they are removed from their basket or order, which can send them again.
+- A ticket that cannot be read can still be kept and put back; the bytes are never interpreted on the way.
+
+These are the only writes to `SHAREDTICKETS` rows that are not in `till_pins`. Checked on the dev till: a real till-made ticket taken off and put back was byte-identical and read by the real 3.91.3 classes.
 
 ### Baskets
 
@@ -132,11 +142,11 @@ A basket (`till_baskets`, `till_basket_lines`) is a customer's shopping scanned 
 
 ### Permissions
 
-`till.use` (build and send a basket) and `till.pins.view` (see the pinned list), both for employees, managers and admins (migration `2026_12_17_000003`). The routes check them; the Home tile needs `till.use`.
+`till.use` (build and send a basket), `till.pins.view` (see the pinned list) and `till.pins.store` (take a till's ticket off and put it back), all for employees, managers and admins (migrations `2026_12_17_000003` and `000004`). The routes check them; the Home tile needs `till.use`.
 
 ### Not built yet
 
-Removing a ticket that a till pinned (planned: managers only, the row archived first), and the office extras. Taking payment on the phone was assessed and not recommended.
+Deleting a kept ticket for good, and the office extras. Taking payment on the phone was assessed and not recommended.
 
 ## Sample hampers
 

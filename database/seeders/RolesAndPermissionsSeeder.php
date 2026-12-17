@@ -360,6 +360,12 @@ class RolesAndPermissionsSeeder extends Seeder
                 'description' => 'Can list every ticket on the till\'s pinned list, with its contents and total',
                 'module' => 'Till',
             ],
+            [
+                'name' => 'till.pins.store',
+                'display_name' => 'Take pinned tickets off the till and put them back',
+                'description' => 'Can take a ticket pinned at a till off the pinned list, keeping it in OS Manager, and put a kept ticket back on the till',
+                'module' => 'Till',
+            ],
         ];
 
         // Create all permissions
@@ -389,6 +395,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'orders.review',
             'till.use',
             'till.pins.view',
+            'till.pins.store',
             // Employees hold this on the live database (granted by the cash
             // reconciliation migration); a fresh install needs it here too.
             'till_review.view',

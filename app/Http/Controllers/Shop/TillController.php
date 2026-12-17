@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\TillBasket;
 use App\Models\TillBasketLine;
 use App\Models\TillPin;
+use App\Models\TillStoredTicket;
 use App\Services\Shop\ProductImageUrls;
 use App\Services\Till\PinnedTicketList;
 use App\Services\Till\TillBasketService;
@@ -14,6 +15,7 @@ use App\Services\Till\TillPinService;
 use App\Services\Till\TillScreen;
 use DomainException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 use Throwable;
@@ -221,10 +223,13 @@ class TillController extends Controller
         });
     }
 
-    /** Everything on the till's pinned list, ours and the till's own. Read only. */
+    /**
+     * Everything on the till's pinned list, ours and the till's own, and the
+     * tickets taken off it and kept here.
+     */
     public function pinned(Request $request, PinnedTicketList $list): View
     {
-        $from = in_array($request->query('from'), ['osm', 'till'], true) ? $request->query('from') : 'all';
+        $from = in_array($request->query('from'), ['osm', 'till', 'kept'], true) ? $request->query('from') : 'all';
         $tickets = [];
         $error = null;
 
@@ -235,6 +240,7 @@ class TillController extends Controller
             $error = 'The till could not be reached. Try again in a moment.';
         }
 
+        $kept = $list->kept();
         $ours = array_values(array_filter($tickets, fn (array $ticket) => $ticket['pin'] !== null));
         $tills = array_values(array_filter($tickets, fn (array $ticket) => $ticket['pin'] === null));
 
@@ -244,13 +250,46 @@ class TillController extends Controller
             'tickets' => match ($from) {
                 'osm' => $ours,
                 'till' => $tills,
+                'kept' => $kept,
                 default => $tickets,
             },
-            'counts' => ['all' => count($tickets), 'osm' => count($ours), 'till' => count($tills)],
+            'counts' => ['all' => count($tickets), 'osm' => count($ours), 'till' => count($tills), 'kept' => count($kept)],
             'waiting' => array_sum(array_map(fn (array $ticket) => (float) ($ticket['total'] ?? 0), $tickets)),
             'canUseTill' => $request->user()->hasPermission('till.use'),
+            // Taking off and putting back write to the till, so they follow the switch.
+            'canStore' => $this->pins->enabled() && $request->user()->hasPermission('till.pins.store'),
             'now' => now(),
         ]);
+    }
+
+    /** Take a ticket a till pinned off the pinned list and keep it here. */
+    public function keep(Request $request, PinnedTicketList $list, string $ticket): RedirectResponse
+    {
+        $data = $request->validate(['hash' => ['required', 'string', 'size:64']]);
+
+        return $this->redirected(function () use ($request, $list, $ticket, $data) {
+            // Read as it stands now, for the kept record's total and date. The
+            // hash the page sent still decides whether it is the same ticket.
+            $seen = collect($list->all())->firstWhere('id', $ticket);
+
+            $stored = $this->pins->store($ticket, $data['hash'], $request->user(), [
+                'total' => $seen['total'] ?? null,
+                'lines' => $seen !== null && $seen['readable'] ? count($seen['lines']) : null,
+                'pinned_at' => $seen['pinned_at'] ?? null,
+            ]);
+
+            return ['kept', "“{$stored->name}” is off the till and kept here."];
+        });
+    }
+
+    /** Put a kept ticket back on the till's pinned list as it was. */
+    public function putBack(Request $request, TillStoredTicket $stored): RedirectResponse
+    {
+        return $this->redirected(function () use ($request, $stored) {
+            $this->pins->restore($stored, $request->user());
+
+            return ['till', "“{$stored->name}” is back on the till."];
+        });
     }
 
     /** @return array<string, mixed> */
@@ -274,6 +313,22 @@ class TillController extends Controller
         }
 
         return $this->baskets->open($request->user(), $label);
+    }
+
+    /** Run a pinned-list action and go back to the list saying what happened. */
+    private function redirected(callable $work): RedirectResponse
+    {
+        try {
+            [$from, $message] = $work();
+
+            return redirect()->route('shop.till.pinned', ['from' => $from])->with('success', $message);
+        } catch (DomainException $e) {
+            return redirect()->route('shop.till.pinned')->with('error', $e->getMessage());
+        } catch (Throwable $e) {
+            report($e);
+
+            return redirect()->route('shop.till.pinned')->with('error', 'The till could not be reached. Try again in a moment.');
+        }
     }
 
     private function answer(callable $work): JsonResponse

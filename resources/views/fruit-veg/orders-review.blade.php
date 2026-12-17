@@ -374,6 +374,9 @@
             document.addEventListener('christmas-sales:change', function(e) {
                 const box = document.getElementById('christmas-extras');
                 const { on, data } = e.detail;
+                // Eight more weeks on every graph: give the graph column the room (the
+                // charts follow their box), and hand it back when switched off.
+                document.querySelectorAll('th.fv-chart-col').forEach(th => { th.style.width = on && data ? '45%' : '320px'; });
                 if (!on || !data) { box.hidden = true; return; }
 
                 const onPage = new Set(Array.from(document.querySelectorAll('canvas[id^="chart_"]')).map(c => c.dataset.productId));

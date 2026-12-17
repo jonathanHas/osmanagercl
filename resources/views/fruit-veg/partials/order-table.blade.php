@@ -8,7 +8,8 @@
             <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase w-12">Image</th>
             <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Product</th>
             <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase w-32">Total Sales</th>
-            <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase" style="width: 320px;">Weekly Sales Trend</th>
+            {{-- Widened by the review page while the Christmas sales toggle is on (eight more weeks to fit) --}}
+            <th class="fv-chart-col px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase" style="width: 320px;">Weekly Sales Trend</th>
             <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase w-48">Suggested Order</th>
         </tr>
     </thead>
@@ -76,7 +77,7 @@
                 <div class="text-center">
                     <div class="text-2xl font-bold text-blue-600">{{ rtrim(rtrim(number_format($totalSales, 2), '0'), '.') }}</div>
                     <div class="text-xs text-gray-500 mb-1">total sold</div>
-                    <div class="mt-2 flex items-center justify-center gap-4 text-xs text-gray-600">
+                    <div class="mt-2 flex items-center justify-center gap-4 text-xs text-gray-600 whitespace-nowrap">
                         <span>avg {{ number_format($avgWeekly, 1) }}/wk</span>
                         <span>peak {{ number_format($peakWeekly, 1) }}</span>
                     </div>
@@ -85,7 +86,7 @@
 
             <!-- Weekly Sales Chart -->
             <td class="px-4 py-3">
-                <div style="height: 110px;">
+                <div class="mx-auto" style="height: 110px; max-width: 680px;">
                     <canvas
                         id="chart_{{ $chartId }}"
                         data-week-labels="{{ json_encode($weekLabels) }}"
