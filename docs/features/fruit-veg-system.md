@@ -118,6 +118,7 @@ Supplier-agnostic order generation based on historical sales data for all F&V pr
 - **Press a week** (2026-12-04): pressing a point opens that week day by day with a day × hour grid, loaded on the press. See [Order Generation](./order-management/order-generation.md#2026-12-04-press-a-week-on-a-graph-that-week-day-by-day)
 - **Dynamis history** (2026-12-04): a product that has been on a Dynamis invoice shows an amber bar on its graph in each week it was delivered and a caption under the graph, `Dynamis 9 Nov (3 weeks ago) · 2 boxes · 10 kg`, linking to that invoice's pricing page (managers and admins; plain text otherwise). Rows with no Dynamis history show nothing. See [Dynamis Invoice Pricing](./dynamis-pricing.md#on-the-fv-order-review)
 - **Editable Quantities**: +/- buttons and input field to adjust suggested quantities
+- **Christmas sales** (2026-12-17): the 🎄 button plots the last two Christmases' weekly sales in front of the period's weeks on every graph, with totals under the product, and lists fruit and veg that sold at Christmas but not in the chosen period. Off by default, remembered per browser. See [Order Comparison](./order-management/order-comparison.md#on-the-fv-order-review)
 - **Client-Side Sorting**: Sort by sales volume, product name or **Longest since Dynamis order** (products never on a Dynamis invoice last) without page reload
 
 **Weekly Analytics:**

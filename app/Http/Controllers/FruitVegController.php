@@ -12,12 +12,14 @@ use App\Models\VegLabelPrintBatch;
 use App\Models\VegPrintQueue;
 use App\Models\ZebraLabel;
 use App\Repositories\OptimizedSalesRepository;
+use App\Services\ChristmasSalesService;
 use App\Services\DynamisOrderHistoryService;
 use App\Services\FruitVegPriceService;
 use App\Services\ProductThumbnailService;
 use App\Services\SalesDataSyncService;
 use App\Services\TillVisibilityService;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -1821,6 +1823,21 @@ class FruitVegController extends Controller
             'defaultStartDate' => now()->subDays(7)->format('Y-m-d'),
             'defaultEndDate' => now()->format('Y-m-d'),
         ]);
+    }
+
+    /**
+     * Weekly units every F&V product sold over the last two Christmases.
+     *
+     * Fetched on demand by the "Christmas sales" toggle on the F&V order review.
+     * Covers all of fruit and veg, not only the products on the page, so the page
+     * can also list what sold at Christmas but not in the chosen sales period.
+     */
+    public function orderChristmasSales(ChristmasSalesService $christmasSales): JsonResponse
+    {
+        $payload = $christmasSales->weeklyForCategories(['SUB1', 'SUB2', 'SUB3']);
+        $payload['details'] = $christmasSales->describe(array_map('strval', array_keys($payload['products'])));
+
+        return response()->json($payload);
     }
 
     /**

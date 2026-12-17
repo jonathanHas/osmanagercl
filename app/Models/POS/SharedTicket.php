@@ -25,5 +25,5 @@ class SharedTicket extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['ID', 'NAME', 'CONTENT', 'PICKUPID'];
+    protected $fillable = ['ID', 'NAME', 'CONTENT', 'APPUSER', 'PICKUPID'];
 }

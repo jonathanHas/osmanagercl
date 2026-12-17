@@ -12,6 +12,7 @@
                 </p>
             </div>
             <div class="flex flex-wrap gap-2 justify-end">
+                <x-christmas-sales-toggle :urls="[route('fruit-veg.orders.christmas-sales')]" class="rounded-lg font-medium" />
                 <a href="{{ route('fruit-veg.orders') }}" class="inline-flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 hover:bg-gray-50 rounded-lg font-medium text-sm transition">
                     ← New Order
                 </a>
@@ -96,6 +97,19 @@
             </div>
             @endif
 
+            {{-- Christmas sales toggle on: what sold over the Christmas weeks but is not listed above --}}
+            <div id="christmas-extras" class="mb-6" hidden>
+                <h3 class="text-lg font-semibold text-gray-900 px-2 py-2 bg-emerald-50 rounded-t-lg border-b-2 border-emerald-500 flex items-center gap-2">
+                    <span class="text-2xl">🎄</span> <span id="christmas-extras-title">Sold at Christmas, not in this sales period</span>
+                </h3>
+                <div class="bg-white rounded-b-lg shadow overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200 text-sm">
+                        <thead class="bg-gray-50" id="christmas-extras-head"></thead>
+                        <tbody class="divide-y divide-gray-200" id="christmas-extras-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
             @if($fruitProducts->count() === 0 && $vegetableProducts->count() === 0 && $barcodedProducts->count() === 0)
             <div class="bg-yellow-50 border-l-4 border-yellow-400 p-4">
                 <div class="flex">
@@ -145,7 +159,7 @@
                     const sortBy = this.value;
 
                     // Sort each category table
-                    document.querySelectorAll('table tbody').forEach(tbody => {
+                    document.querySelectorAll('table tbody:not(#christmas-extras-body)').forEach(tbody => {
                         const rows = Array.from(tbody.querySelectorAll('tr'));
 
                         rows.sort((a, b) => {
@@ -270,8 +284,15 @@
                                 displayColors: false,
                                 callbacks: {
                                     label: function(context) {
+                                        // The Christmas sales toggle puts its weeks in front of the recent ones.
+                                        const shift = context.chart.$christmasShift || 0;
+                                        if (String(context.dataset.label || '').startsWith('Christmas ')) {
+                                            if (context.parsed.y === null) return null;
+                                            return parseFloat(context.parsed.y.toFixed(2)) + ' units sold';
+                                        }
+                                        if (context.dataIndex < shift || context.parsed.y === null) return null;
                                         if (context.dataset.label === 'Dynamis') {
-                                            const w = dynamisWeeks[context.dataIndex];
+                                            const w = dynamisWeeks[context.dataIndex - shift];
                                             return w ? 'Ordered from Dynamis: ' + w.text + (w.units === null ? ' (till units unknown)' : '') : null;
                                         }
                                         if (context.dataset.label === 'Average weekly') {
@@ -316,9 +337,17 @@
                     if (!productId || typeof window.showSalesChartModal !== 'function') return;
 
                     const hit = chart.getElementsAtEventForMode(e, 'index', { intersect: false }, false);
-                    const weekStart = hit.length ? chartWeekStarts[hit[0].index] : null;
+                    // With the Christmas sales toggle on, its weeks come first on the chart.
+                    const shift = chart.$christmasShift || 0;
+                    const index = hit.length ? hit[0].index : null;
+                    const christmasWeek = index !== null && index < shift;
+                    const weekStart = index === null ? null
+                        : christmasWeek ? (chart.$christmasWeekStarts || [])[index] || null
+                        : chartWeekStarts[index - shift];
                     const options = {};
-                    if (weekStart) {
+                    if (weekStart && christmasWeek) {
+                        options.weekStart = weekStart;
+                    } else if (weekStart) {
                         options.weekStart = weekStart;
                         const lastDay = new Date(weekStart + 'T00:00:00');
                         lastDay.setDate(lastDay.getDate() + 6);
@@ -329,6 +358,76 @@
                     }
                     window.showSalesChartModal(productId, canvas.dataset.productName || 'Product', Math.max(chartWeekStarts.length, 8), options);
                 });
+            });
+
+            // Christmas sales toggle: list fruit and veg that sold over the Christmas weeks but
+            // has no row above (nothing sold in the chosen period), best seller last year first.
+            const sectionNames = { SUB1: 'Fruit', SUB2: 'Vegetables', SUB3: 'Veg barcoded' };
+            const editUrl = @json(route('fruit-veg.product.edit', '__CODE__'));
+            const fmt = n => parseFloat((n || 0).toFixed(2)).toString();
+            const cell = (tag, text, cls) => {
+                const el = document.createElement(tag);
+                el.textContent = text;
+                el.className = cls;
+                return el;
+            };
+            document.addEventListener('christmas-sales:change', function(e) {
+                const box = document.getElementById('christmas-extras');
+                const { on, data } = e.detail;
+                if (!on || !data) { box.hidden = true; return; }
+
+                const onPage = new Set(Array.from(document.querySelectorAll('canvas[id^="chart_"]')).map(c => c.dataset.productId));
+                const total = (id, year) => (data.products[id][year] || []).reduce((t, v) => t + (v || 0), 0);
+                const latest = data.years[data.years.length - 1].year;
+                const extras = Object.keys(data.products)
+                    .filter(id => !onPage.has(id) && data.details[id])
+                    .sort((a, b) => total(b, latest) - total(a, latest) || data.details[a].name.localeCompare(data.details[b].name));
+
+                const head = document.getElementById('christmas-extras-head');
+                const body = document.getElementById('christmas-extras-body');
+                head.textContent = '';
+                body.textContent = '';
+                if (!extras.length) { box.hidden = true; return; }
+
+                const th = 'px-4 py-2 text-xs font-medium text-gray-500 uppercase ';
+                const headRow = document.createElement('tr');
+                headRow.appendChild(cell('th', 'Product', th + 'text-left'));
+                headRow.appendChild(cell('th', 'Section', th + 'text-left'));
+                data.years.forEach(year => {
+                    year.weeks.forEach(w => headRow.appendChild(cell('th', 'w/c ' + w.label + ' ' + year.year, th + 'text-right')));
+                    headRow.appendChild(cell('th', year.year + ' total', th + 'text-right bg-emerald-50'));
+                });
+                head.appendChild(headRow);
+
+                extras.forEach(id => {
+                    const d = data.details[id];
+                    const row = document.createElement('tr');
+                    const name = document.createElement('td');
+                    name.className = 'px-4 py-2';
+                    const link = document.createElement('a');
+                    link.href = editUrl.replace('__CODE__', encodeURIComponent(d.code));
+                    link.target = '_blank';
+                    link.rel = 'noopener';
+                    link.className = 'font-medium text-indigo-600 hover:text-indigo-800';
+                    // Names in the till can carry HTML entities and tags; show plain text.
+                    const plain = document.createElement('textarea');
+                    plain.innerHTML = d.name.replace(/<[^>]*>/g, '');
+                    link.textContent = plain.value;
+                    name.appendChild(link);
+                    name.appendChild(cell('span', ' ' + d.code, 'text-xs text-gray-400'));
+                    row.appendChild(name);
+                    row.appendChild(cell('td', sectionNames[d.category] || d.category, 'px-4 py-2 text-gray-600'));
+                    data.years.forEach(year => {
+                        const weeks = data.products[id][year.year] || year.weeks.map(() => 0);
+                        weeks.forEach(v => row.appendChild(cell('td', v ? fmt(v) : '–', 'px-4 py-2 text-right tabular-nums ' + (v ? 'text-gray-900' : 'text-gray-300'))));
+                        row.appendChild(cell('td', fmt(total(id, year.year)), 'px-4 py-2 text-right tabular-nums font-semibold bg-emerald-50'));
+                    });
+                    body.appendChild(row);
+                });
+
+                document.getElementById('christmas-extras-title').textContent =
+                    'Sold at Christmas, not in this sales period (' + extras.length + ')';
+                box.hidden = false;
             });
         });
     </script>

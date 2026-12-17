@@ -21,14 +21,15 @@ class TillTicketBuilder
     private const DEPOSIT_TAX_CATEGORY = '000';
 
     /**
-     * `lines` is for the screen (and is what gets remembered on the pin),
+     * `lines` is for the screen (and is what gets remembered on the pin); `row`
+     * on each is the position of the TicketRow it came from.
      * `skipped` are rows that cannot be sent, `ticket` the till lines
      * themselves, without the pin's own reference.
      *
      * @param  iterable<TicketRow>  $rows
      * @return array{
-     *     lines: list<array{name: string, quantity: float, by_weight: bool, price: float, value: float, deposit: bool}>,
-     *     skipped: list<array{name: string, reason: string}>,
+     *     lines: list<array{row: int, name: string, quantity: float, by_weight: bool, price: float, value: float, deposit: bool}>,
+     *     skipped: list<array{row: int, name: string, reason: string}>,
      *     total: float,
      *     hash: string,
      *     ticket: list<TillTicketLine>,
@@ -48,12 +49,12 @@ class TillTicketBuilder
         $skipped = [];
         $ticket = [];
 
-        foreach ($rows as $row) {
+        foreach ($rows as $index => $row) {
             $name = $row->label;
 
             if (blank($row->productCode)) {
                 if ($row->placeholder === null) {
-                    $skipped[] = ['name' => $name, 'reason' => 'Typed line with no till product: add it at the till.'];
+                    $skipped[] = ['row' => $index, 'name' => $name, 'reason' => 'Typed line with no till product: add it at the till.'];
 
                     continue;
                 }
@@ -61,13 +62,15 @@ class TillTicketBuilder
                 $placeholder = $this->placeholderLine($row->placeholder, $taxes);
 
                 if ($placeholder === null) {
-                    $skipped[] = ['name' => $name, 'reason' => 'Not found on the till.'];
+                    $skipped[] = ['row' => $index, 'name' => $name, 'reason' => 'Not found on the till.'];
 
                     continue;
                 }
 
                 $ticket[] = $placeholder;
                 $lines[] = [
+                    'row' => $index,
+                    'row' => $index,
                     'name' => $row->placeholder,
                     'quantity' => 1.0,
                     'by_weight' => false,
@@ -83,7 +86,7 @@ class TillTicketBuilder
             $product = $products[(string) $row->productCode] ?? null;
 
             if ($product === null) {
-                $skipped[] = ['name' => $name, 'reason' => 'Not found on the till.'];
+                $skipped[] = ['row' => $index, 'name' => $name, 'reason' => 'Not found on the till.'];
 
                 continue;
             }
@@ -91,7 +94,7 @@ class TillTicketBuilder
             $tax = $taxes[(string) $product->TAXCAT] ?? null;
 
             if ($tax === null) {
-                $skipped[] = ['name' => $name, 'reason' => 'The till has no tax rate for this product.'];
+                $skipped[] = ['row' => $index, 'name' => $name, 'reason' => 'The till has no tax rate for this product.'];
 
                 continue;
             }
@@ -103,7 +106,7 @@ class TillTicketBuilder
 
             if ($row->unit === TicketRow::UNIT_EUR) {
                 if ($gross <= 0) {
-                    $skipped[] = ['name' => $name, 'reason' => 'No till price, so a euro amount cannot be turned into a quantity.'];
+                    $skipped[] = ['row' => $index, 'name' => $name, 'reason' => 'No till price, so a euro amount cannot be turned into a quantity.'];
 
                     continue;
                 }
@@ -113,7 +116,7 @@ class TillTicketBuilder
             $multiply = round($quantity * max(1, $row->times), 3);
 
             if ($multiply <= 0) {
-                $skipped[] = ['name' => $name, 'reason' => 'The quantity comes to nothing.'];
+                $skipped[] = ['row' => $index, 'name' => $name, 'reason' => 'The quantity comes to nothing.'];
 
                 continue;
             }
@@ -123,6 +126,7 @@ class TillTicketBuilder
 
             $ticket[] = $line;
             $lines[] = [
+                'row' => $index,
                 'name' => (string) $product->NAME,
                 'quantity' => $multiply,
                 'by_weight' => in_array($row->unit, [TicketRow::UNIT_KG, TicketRow::UNIT_EUR], true),
@@ -139,6 +143,8 @@ class TillTicketBuilder
             if ($deposit !== null) {
                 $ticket[] = $deposit;
                 $lines[] = [
+                    'row' => $index,
+                    'row' => $index,
                     'name' => $deposit->properties['product.name'],
                     'quantity' => $multiply,
                     'by_weight' => false,

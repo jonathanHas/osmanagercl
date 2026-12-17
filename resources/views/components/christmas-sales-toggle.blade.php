@@ -2,7 +2,10 @@
 {{-- weeks on every product chart (a gap and a colour per year), plus a totals line under --}}
 {{-- each product. Off by default; the choice is remembered per browser. --}}
 {{-- Data: the orders.christmas-sales endpoints in $urls (one per order on the page). --}}
-{{-- Charts: canvas.sales-sparkline[data-product] and the review table's window.productCharts. --}}
+{{-- Charts: canvas.sales-sparkline[data-product] and any other canvas[data-product-id] (the --}}
+{{-- review table's window.productCharts, the F&V order review's charts). --}}
+{{-- Pages that need more (F&V lists Christmas sellers missing from the page) listen for the --}}
+{{-- document event "christmas-sales:change", detail { on, data }. --}}
 {{-- Text: every element carrying data-christmas-product="<product id>". --}}
 @props(['urls'])
 
@@ -43,21 +46,22 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
     }))).then((payloads) => {
-        data = { years: payloads[0]?.years ?? [], window: payloads[0]?.window ?? '', products: Object.assign({}, ...payloads.map((p) => p.products)) };
+        data = { years: payloads[0]?.years ?? [], window: payloads[0]?.window ?? '', products: Object.assign({}, ...payloads.map((p) => p.products)), details: Object.assign({}, ...payloads.map((p) => p.details || {})) };
         return data;
     });
 
     // ---- charts -------------------------------------------------------------
     // Every product chart on the page: the comparison sparklines (canvas.sales-sparkline[data-product])
-    // and the review table charts (window.productCharts, canvas[data-product-id]).
+    // and the full-size charts (canvas[data-product-id]: the review table keeps its own in
+    // window.productCharts by item id, the F&V order review is found through Chart.js).
     const charts = () => {
         const found = [];
         document.querySelectorAll('canvas.sales-sparkline[data-product]').forEach((canvas) => {
             const chart = window.Chart?.getChart(canvas);
             if (chart) found.push({ chart, productId: canvas.dataset.product, sparkline: true });
         });
-        document.querySelectorAll('canvas[data-product-id][data-item-id]').forEach((canvas) => {
-            const chart = window.productCharts?.[canvas.dataset.itemId] || window.Chart?.getChart(canvas);
+        document.querySelectorAll('canvas[data-product-id]:not(.sales-sparkline)').forEach((canvas) => {
+            const chart = (canvas.dataset.itemId && window.productCharts?.[canvas.dataset.itemId]) || window.Chart?.getChart(canvas);
             if (chart && canvas.dataset.productId) found.push({ chart, productId: canvas.dataset.productId, sparkline: false });
         });
         return found;
@@ -65,7 +69,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // Per-point style arrays (point colours, radii) are index-aligned with the labels, so
     // they shift with the data and are trimmed back with it.
-    const perIndexKeys = (dataset, length) => Object.keys(dataset).filter((k) => Array.isArray(dataset[k]) && dataset[k].length === length);
+    // A dash pattern is an array too, and as long as the labels on a two-week chart.
+    const perIndexKeys = (dataset, length) => Object.keys(dataset).filter((k) => k !== 'borderDash' && Array.isArray(dataset[k]) && dataset[k].length === length);
     const isChristmas = (dataset) => String(dataset.label || '').startsWith('Christmas ');
     const base = (chart) => chart.$christmasBase ??= { yMax: chart.options.scales?.y?.max };
 
@@ -80,6 +85,7 @@ document.addEventListener('DOMContentLoaded', function () {
         chart.data.datasets = chart.data.datasets.filter((ds) => !isChristmas(ds));
         chart.$christmasShift = 0;
         chart.$christmasShifted = null;
+        chart.$christmasWeekStarts = null;
         if (chart.options.scales?.y) chart.options.scales.y.max = base(chart).yMax;
     };
 
@@ -90,6 +96,8 @@ document.addEventListener('DOMContentLoaded', function () {
         restore(chart);
         const sales = data.products[productId] || {};
         const labels = [];
+        // Monday of each prepended column (null for a gap), for pages that open a week on a press.
+        const weekStarts = [];
         const extra = [];
         let peak = 0;
 
@@ -97,6 +105,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const values = sales[year.year] || year.weeks.map(() => 0);
             const offset = labels.length;
             labels.push(...year.weeks.map((w) => w.label + ' ' + year.year), '');
+            weekStarts.push(...year.weeks.map((w) => w.start), null);
             peak = Math.max(peak, ...values);
             const colour = COLOURS[i % COLOURS.length];
             extra.push({
@@ -129,6 +138,7 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         });
         chart.$christmasShift = shift;
+        chart.$christmasWeekStarts = weekStarts;
         chart.data.datasets.push(...extra);
         chart.data.labels = labels.concat(chart.data.labels);
         fitScale(chart, peak);
@@ -183,6 +193,7 @@ document.addEventListener('DOMContentLoaded', function () {
         widenSparklines(true);
         charts().forEach(extend);
         label.textContent = 'Christmas sales (' + data.years.map((y) => y.year).join(', ') + ')';
+        document.dispatchEvent(new CustomEvent('christmas-sales:change', { detail: { on: true, data } }));
     };
 
     const hide = () => {
@@ -199,6 +210,7 @@ document.addEventListener('DOMContentLoaded', function () {
             chart.update('none');
         });
         label.textContent = 'Christmas sales';
+        document.dispatchEvent(new CustomEvent('christmas-sales:change', { detail: { on: false, data } }));
     };
 
     const setOn = async (on) => {

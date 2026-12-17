@@ -80,9 +80,24 @@ Every push is a row in `till_pins` (`App\Models\TillPin`); its `uuid` is the `SH
 
 Checked on 2026-12-15 with Java 8 and Java 11: the sample; a ticket fetched back from MySQL 5.7 after a push; emoji, 80 KB strings, 30 properties and 61 lines.
 
-## The Till section (back end only so far)
+## The Till section
 
-Being built in stages; the screens are waiting on mock-ups. What exists is the code behind them, with tests and no routes.
+Shop > **Till** (`/shop/till`, permission `till.use`) builds a basket and sends it to the pinned list; `/shop/till/pinned` (`till.pins.view`) lists everything pinned. Both are Shop screens, so PIN sessions reach them.
+
+### The screens
+
+One view, `shop/till.blade.php`, for every size (`resources/js/shop/till.js`, classes `shop-till__*`):
+
+- **Phone**: scan field with the camera, *Find by name*, an optional customer name, the ticket with steppers, and a sticky total bar with *Send to till*. The till's buttons are behind *Pick from the till buttons*.
+- **From 1024 px**: laid out like the till (the owner chose this over a ticket-on-the-right layout): ticket and number pad on top, the dark total bar, categories down the left and product buttons beside them.
+
+The server owns the basket. Every action posts to a `shop.till.*` endpoint on `Shop\TillController` and the answer carries the basket as `TillScreen::basket()` draws it (lines at the till's prices of the moment, total, state, `stale`); a refusal is a 422 with a `message` the screen shows. The basket is opened by the first thing added and its id then sits in the address (`?basket=`).
+
+`POST shop.till.scan` answers `added`, or a question for the screen: `weigh` (a weighed product with no weight yet; the number pad takes it), `case` (a supplier's case barcode: add one or the case), `unknown` (keep it as a NOT FOUND line via `shop.till.unknown`, scan again, or find by name). Find by name is the shared product search.
+
+Once sent, a banner shows the number to tell the customer and where the ticket stands. The basket can still be changed while it is pinned; the screen then offers *Update the ticket*. A sold basket is locked.
+
+The pinned list page is read only.
 
 ### Baskets
 
@@ -117,11 +132,11 @@ A basket (`till_baskets`, `till_basket_lines`) is a customer's shopping scanned 
 
 ### Permissions
 
-`till.use` (build and send a basket) and `till.pins.view` (see the pinned list), both for employees, managers and admins (migration `2026_12_17_000003`). Nothing checks them yet.
+`till.use` (build and send a basket) and `till.pins.view` (see the pinned list), both for employees, managers and admins (migration `2026_12_17_000003`). The routes check them; the Home tile needs `till.use`.
 
 ### Not built yet
 
-Routes and screens (after the mock-ups), removing tickets pinned at a till, and the office extras.
+Removing a ticket that a till pinned (planned: managers only, the row archived first), and the office extras. Taking payment on the phone was assessed and not recommended.
 
 ## Sample hampers
 

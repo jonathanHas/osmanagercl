@@ -143,6 +143,28 @@ Route::middleware('auth')->group(function () {
             Route::get('/fv/pricing/{delivery}', [\App\Http\Controllers\Shop\DynamisPricingController::class, 'show'])->name('fv.pricing.show');
         });
 
+        // The Till section: build a basket and send it to the till's pinned
+        // tickets, and see everything pinned there.
+        Route::middleware('permission:till.use')->prefix('till')->name('till.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Shop\TillController::class, 'index'])->name('index');
+            Route::get('/products', [\App\Http\Controllers\Shop\TillController::class, 'products'])->name('products');
+            Route::post('/scan', [\App\Http\Controllers\Shop\TillController::class, 'scan'])->name('scan');
+            Route::post('/unknown', [\App\Http\Controllers\Shop\TillController::class, 'unknown'])->name('unknown');
+            Route::get('/baskets/{basket}', [\App\Http\Controllers\Shop\TillController::class, 'show'])->name('baskets.show');
+            Route::patch('/baskets/{basket}', [\App\Http\Controllers\Shop\TillController::class, 'rename'])->name('baskets.rename');
+            Route::post('/baskets/{basket}/send', [\App\Http\Controllers\Shop\TillController::class, 'send'])->name('baskets.send');
+            Route::post('/baskets/{basket}/update', [\App\Http\Controllers\Shop\TillController::class, 'update'])->name('baskets.update');
+            Route::post('/baskets/{basket}/take-back', [\App\Http\Controllers\Shop\TillController::class, 'takeBack'])->name('baskets.take-back');
+            Route::post('/baskets/{basket}/abandon', [\App\Http\Controllers\Shop\TillController::class, 'abandon'])->name('baskets.abandon');
+            Route::patch('/baskets/{basket}/lines/{line}', [\App\Http\Controllers\Shop\TillController::class, 'updateLine'])
+                ->name('baskets.lines.update')->scopeBindings();
+            Route::delete('/baskets/{basket}/lines/{line}', [\App\Http\Controllers\Shop\TillController::class, 'removeLine'])
+                ->name('baskets.lines.remove')->scopeBindings();
+        });
+        Route::get('/till/pinned', [\App\Http\Controllers\Shop\TillController::class, 'pinned'])
+            ->middleware('permission:till.pins.view')
+            ->name('till.pinned');
+
         // Supplier order review (order_clean cycle 1). Narrower than the office's
         // orders.manage: review, adjust quantities on drafts, export.
         Route::middleware('permission:orders.review')->group(function () {
@@ -566,6 +588,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/orders', [FruitVegController::class, 'orders'])->name('orders');
             Route::post('/orders', [FruitVegController::class, 'generateOrder'])->name('orders.generate');
             Route::post('/orders/generate-stream', [FruitVegController::class, 'generateOrderWithProgress'])->name('orders.generate-stream');
+            Route::get('/orders/christmas-sales', [FruitVegController::class, 'orderChristmasSales'])->name('orders.christmas-sales');
         });
 
         // Harvest log (own-farm produce, records only)

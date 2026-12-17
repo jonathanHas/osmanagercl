@@ -62,6 +62,8 @@
                 <div class="text-sm text-gray-500">
                     Code: {{ $productCode }}
                 </div>
+                {{-- Filled by the Christmas sales toggle (x-christmas-sales-toggle) --}}
+                <div class="mt-1 text-xs" data-christmas-product="{{ $product->ID ?? '' }}" hidden></div>
                 @if($product->vegDetails && $product->vegDetails->country)
                     <div class="text-xs text-gray-400 mt-1">
                         Origin: {{ $product->vegDetails->country->name ?? 'N/A' }}

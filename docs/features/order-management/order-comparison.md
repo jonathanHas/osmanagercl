@@ -124,8 +124,8 @@ it in December keeps it and everyone else never sees it.
   from **Christmas comparison mode**, which changes the suggested quantities
   (see [Christmas Comparison](./christmas-comparison.md)).
 - Markup: `<x-christmas-sales-toggle :urls="[...]" />`, charts found as
-  `canvas.sales-sparkline[data-product]` (the sparkline component's `product` prop) and the review
-  table's `window.productCharts`, and an empty `<div data-christmas-product="{{ $productId }}" hidden>`
+  `canvas.sales-sparkline[data-product]` (the sparkline component's `product` prop) and any other
+  `canvas[data-product-id]` (the review table's `window.productCharts`, the F&V order review), and an empty `<div data-christmas-product="{{ $productId }}" hidden>`
   wherever the totals line should appear. The toggle prepends the Christmas columns, shifting the
   chart's own series (and their per-point style arrays) right by the same count, and adds
   `Christmas <year>` datasets. Switching off trims those columns from the chart *as it is then*
@@ -139,6 +139,26 @@ it in December keeps it and everyone else never sees it.
 - Chart size: the two *Only in* panels are stacked (not side by side) and use
   `<x-sales-sparkline size="lg">` (256px wide, 416px with Christmas on); elsewhere the default
   small sparkline is 112px, 160px with Christmas on.
+
+#### On the F&V order review
+
+The same button is on the F&V order review (`/fruit-veg/orders`, after *Generate Order*). That page
+has no saved order, so its endpoint is `GET /fruit-veg/orders/christmas-sales`
+(`FruitVegController::orderChristmasSales()`, `orders.manage`), served by
+`ChristmasSalesService::weeklyForCategories(['SUB1','SUB2','SUB3'])`: every fruit and veg product
+that sold over those weeks, not only the ones on the page. The payload also carries `details`
+(`{product_id: {name, code, category}}`, from `sales_daily_summary` as last sold over a Christmas,
+so a product since removed from the till still shows).
+
+- Each row's chart gets the Christmas weeks in front of the period's weeks and the totals line
+  under the product code. Pressing a Christmas week opens that week day by day
+  (`chart.$christmasWeekStarts`, set by the toggle, gives its Monday).
+- Under the three sections a **🎄 Sold at Christmas, not in this sales period** table lists the
+  products in the payload with no row on the page, best seller of the latest Christmas first, with
+  units per week and a total per year. The page builds it on the toggle's document event
+  `christmas-sales:change` (`detail: { on, data }`).
+- The toggle skips `borderDash` when it shifts per-point arrays: a dash pattern `[6, 4]` is as long
+  as the labels on a two-week chart, which is the usual F&V period.
 
 The sales sparkline tooltip is an HTML element outside the canvas (Chart.js `tooltip.external`),
 because a tooltip drawn on a 112×32 canvas was cut off.

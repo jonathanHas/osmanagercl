@@ -90,6 +90,71 @@ class ChristmasSalesService
      */
     public function weeklyFor(array $productIds, ?Carbon $today = null): array
     {
+        return $this->weekly(
+            $productIds === [] ? null : fn ($query) => $query->whereIn('product_id', $productIds),
+            $today
+        );
+    }
+
+    /**
+     * The same, for every product that sold in the given till categories over
+     * those weeks. For pages with no saved order to take the products from
+     * (the F&V order review), and it also finds what sold at Christmas but
+     * is not on the page.
+     *
+     * @param  array<int, string>  $categoryIds
+     * @return array{years: array, window: string, products: array<string, array<int, array<int, float>>>}
+     */
+    public function weeklyForCategories(array $categoryIds, ?Carbon $today = null): array
+    {
+        return $this->weekly(
+            $categoryIds === [] ? null : fn ($query) => $query->whereIn('category_id', $categoryIds),
+            $today
+        );
+    }
+
+    /**
+     * Name, till code and category of each product as recorded in the sales
+     * summary over those Christmas weeks (the latest wins), for listing products
+     * that are not on the page. Read from the summary rather than the till so a
+     * product since removed still shows.
+     *
+     * @param  array<int, string>  $productIds
+     * @return array<string, array{name: string, code: string, category: string}>
+     */
+    public function describe(array $productIds, ?Carbon $today = null): array
+    {
+        $details = [];
+
+        if ($productIds === []) {
+            return $details;
+        }
+
+        foreach (array_reverse($this->years($today)) as $year) {
+            $weeks = $this->weeksFor($year);
+
+            SalesDailySummary::query()
+                ->whereIn('product_id', $productIds)
+                ->whereBetween('sale_date', [$weeks[0]['start'], end($weeks)['end']])
+                ->orderBy('sale_date')
+                ->get(['product_id', 'product_name', 'product_code', 'category_id'])
+                ->each(function ($row) use (&$details) {
+                    $details[(string) $row->product_id] = [
+                        'name' => (string) $row->product_name,
+                        'code' => (string) $row->product_code,
+                        'category' => (string) $row->category_id,
+                    ];
+                });
+        }
+
+        return $details;
+    }
+
+    /**
+     * @param  (callable(\Illuminate\Database\Eloquent\Builder): mixed)|null  $scope  Which summary rows count; null for none.
+     */
+    private function weekly(?callable $scope, ?Carbon $today): array
+    {
         $years = array_reverse($this->years($today));
         $yearsOut = [];
         $products = [];
@@ -104,7 +169,7 @@ class ChristmasSalesService
                 ], $weeks),
             ];
 
-            if ($productIds === []) {
+            if ($scope === null) {
                 continue;
             }
 
@@ -112,7 +177,7 @@ class ChristmasSalesService
                 // One small indexed query per week (six in all) keeps this
                 // portable across MySQL and the SQLite test database.
                 $rows = SalesDailySummary::query()
-                    ->whereIn('product_id', $productIds)
+                    ->tap($scope)
                     ->whereBetween('sale_date', [$week['start'], $week['end']])
                     ->groupBy('product_id')
                     ->selectRaw('product_id, SUM(total_units) as units')

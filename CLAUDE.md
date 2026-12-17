@@ -181,6 +181,7 @@ For a complete list of all features with detailed descriptions, see **[Features 
 - Customer Requests (pre-orders / sourcing asks, public shop-floor board, put-aside flag on deliveries)
 - Christmas Orders (`/customer-requests/christmas`: fruit, veg and cheese order form, hamper orders priced from the till with a photo of the finished hamper, totals per item across orders, packing sheets; requests of type `christmas`, kept off the everyday board)
 - Hampers to the till (Till card on a hamper order and Sample hampers at `/customer-requests/christmas/samples`: the contents go on the till's pinned tickets as a ready-made ticket, the sale is found afterwards and the order marked paid; off until `TILL_PINS_ENABLED`)
+- Till (`/shop/till`: scan a customer's basket on a phone or ring it up on a till-style screen, send it to the till's pinned tickets; `/shop/till/pinned` lists everything pinned; see Till Pinned Tickets)
 
 **Analytics & Reporting**
 - Sales Accounting Reports

@@ -160,4 +160,39 @@ class OrderChristmasSalesTest extends TestCase
 
         $this->getJson(route('orders.christmas-sales', $order))->assertUnauthorized();
     }
+
+    public function test_the_fruit_and_veg_order_review_gets_every_fruit_and_veg_product(): void
+    {
+        Carbon::setTestNow('2026-12-17');
+
+        SalesDailySummary::create(['product_id' => 'F1', 'product_code' => '2300', 'product_name' => 'Clementines', 'category_id' => 'SUB1',
+            'sale_date' => '2024-12-20', 'total_units' => 3, 'total_revenue' => 6, 'transaction_count' => 1, 'avg_price' => 2]);
+        SalesDailySummary::create(['product_id' => 'F1', 'product_code' => '2300', 'product_name' => 'Clementines Leaf', 'category_id' => 'SUB1',
+            'sale_date' => '2025-12-22', 'total_units' => 5.5, 'total_revenue' => 11, 'transaction_count' => 1, 'avg_price' => 2]);
+        SalesDailySummary::create(['product_id' => 'V1', 'product_code' => '2400', 'product_name' => 'Sprouts', 'category_id' => 'SUB2',
+            'sale_date' => '2025-12-23', 'total_units' => 8, 'total_revenue' => 16, 'transaction_count' => 1, 'avg_price' => 2]);
+        $this->sale('P1', '2025-12-23', 40);   // category 001: not fruit or veg
+
+        $response = $this->actingAs($this->user)->getJson(route('fruit-veg.orders.christmas-sales'));
+
+        $response->assertOk()
+            ->assertJsonPath('years.1.year', 2025)
+            ->assertJsonPath('window', '10–26 Dec')
+            ->assertExactJson(array_merge($response->json(), [
+                'products' => [
+                    'F1' => ['2024' => [0, 3, 0], '2025' => [0, 0, 5.5]],
+                    'V1' => ['2025' => [0, 0, 8]],
+                ],
+                'details' => [
+                    // The name as last sold over a Christmas.
+                    'F1' => ['name' => 'Clementines Leaf', 'code' => '2300', 'category' => 'SUB1'],
+                    'V1' => ['name' => 'Sprouts', 'code' => '2400', 'category' => 'SUB2'],
+                ],
+            ]));
+    }
+
+    public function test_the_fruit_and_veg_christmas_sales_need_the_orders_permission(): void
+    {
+        $this->getJson(route('fruit-veg.orders.christmas-sales'))->assertUnauthorized();
+    }
 }

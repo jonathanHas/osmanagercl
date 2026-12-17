@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Shop;
 
+use App\Models\Permission;
 use App\Models\Role;
 use App\Models\TillPin;
 use App\Models\User;
@@ -537,5 +538,157 @@ class TillBasketTest extends TestCase
 
         // No button row, no button.
         $this->assertSame([], app(TillCatalogue::class)->products('010'));
+    }
+
+    // --- The screens ------------------------------------------------------
+
+    /** Shop-floor staff as the seeder leaves them: may use the Till and see the pinned list. */
+    private function tillStaff(array $permissions = ['till.use', 'till.pins.view']): User
+    {
+        $user = $this->staff();
+
+        foreach ($permissions as $name) {
+            $user->role->givePermissionTo(Permission::firstOrCreate(['name' => $name], ['display_name' => $name, 'module' => 'Till']));
+        }
+
+        return $user->fresh();
+    }
+
+    public function test_the_till_screens_need_their_permissions(): void
+    {
+        $this->get(route('shop.till.index'))->assertRedirect(route('login'));
+
+        $this->actingAs($this->tillStaff([]));
+        $this->get(route('shop.till.index'))->assertForbidden();
+        $this->get(route('shop.till.pinned'))->assertForbidden();
+        $this->postJson(route('shop.till.scan'), ['code' => self::DRINK])->assertForbidden();
+
+        $this->actingAs($this->tillStaff());
+        $this->get(route('shop.till.index'))->assertOk()->assertSee('Send to till')->assertSee('Everything pinned on the till');
+        $this->get(route('shop.till.pinned'))->assertOk()->assertSee('Nothing pinned');
+    }
+
+    public function test_scanning_builds_a_basket_and_sends_it(): void
+    {
+        $this->actingAs($this->tillStaff());
+
+        // The first thing scanned opens the basket, with the name typed for it.
+        $added = $this->postJson(route('shop.till.scan'), ['code' => self::DRINK, 'label' => 'Mary'])
+            ->assertOk()
+            ->assertJsonPath('result', 'added')
+            ->assertJsonPath('basket.number', 'Scan 1')
+            ->assertJsonPath('basket.label', 'Mary')
+            ->assertJsonPath('basket.state', 'building')
+            ->assertJsonPath('basket.total', 2.46);
+        $id = $added->json('basket.id');
+
+        // A weighed product is a question until a weight comes with it.
+        $this->postJson(route('shop.till.scan'), ['basket' => $id, 'code' => self::CHEESE])
+            ->assertOk()
+            ->assertJsonPath('result', 'weigh')
+            ->assertJsonPath('product.name', 'Mossfield Farmhouse')
+            ->assertJsonPath('product.price', 20);
+        $this->postJson(route('shop.till.scan'), ['basket' => $id, 'code' => self::CHEESE, 'quantity' => 0.25])
+            ->assertOk()
+            ->assertJsonPath('result', 'added')
+            ->assertJsonPath('basket.total', 7.46);
+
+        // A case barcode and an unknown one are questions too; nothing is added.
+        $this->postJson(route('shop.till.scan'), ['basket' => $id, 'code' => '15000000000052'])
+            ->assertOk()->assertJsonPath('result', 'case')->assertJsonPath('case_units', 6);
+        $this->postJson(route('shop.till.scan'), ['basket' => $id, 'code' => '4000000000001'])
+            ->assertOk()->assertJsonPath('result', 'unknown')->assertJsonPath('code', '4000000000001');
+
+        $kept = $this->postJson(route('shop.till.unknown'), ['basket' => $id, 'barcode' => '4000000000001'])
+            ->assertOk()
+            ->assertJsonPath('basket.count', 3)
+            ->assertJsonPath('basket.total', 7.46);
+        $lines = collect($kept->json('basket.lines'));
+        $this->assertTrue($lines->firstWhere('barcode', '4000000000001')['unknown']);
+
+        // Quantities: a stepper sets one, zero takes the line off.
+        $drink = $lines->firstWhere('code', self::DRINK)['id'];
+        $this->patchJson(route('shop.till.baskets.lines.update', [$id, $drink]), ['quantity' => 3])
+            ->assertOk()->assertJsonPath('basket.total', 12.38);
+        $this->deleteJson(route('shop.till.baskets.lines.remove', [$id, $lines->firstWhere('unknown', true)['id']]))
+            ->assertOk()->assertJsonPath('basket.count', 2);
+
+        $sent = $this->postJson(route('shop.till.baskets.send', $id))
+            ->assertOk()
+            ->assertJsonPath('basket.state', 'pinned')
+            ->assertJsonPath('basket.stale', false)
+            ->assertJsonPath('basket.sent.name', 'Scan 1 - Mary (Katelyn 10:42)')
+            ->assertJsonPath('today.0.state', 'pinned');
+        $this->assertSame(1, DB::connection('pos')->table('SHAREDTICKETS')->count());
+        $this->assertEquals(12.38, $sent->json('basket.sent.total'));
+
+        // Changed after sending: the screen says so, and Update rewrites the ticket.
+        $this->patchJson(route('shop.till.baskets.lines.update', [$id, $drink]), ['quantity' => 1])
+            ->assertOk()->assertJsonPath('basket.stale', true);
+        $this->postJson(route('shop.till.baskets.update', $id))
+            ->assertOk()->assertJsonPath('basket.stale', false)->assertJsonPath('basket.total', 7.46);
+
+        // The page comes back to the basket from its address, and the pinned list shows it.
+        $this->get(route('shop.till.index', ['basket' => $id]))->assertOk()->assertSee('Scan 1 - Mary (Katelyn 10:42)');
+        $this->get(route('shop.till.pinned'))->assertOk()->assertSee('Scan 1 - Mary (Katelyn 10:42)')->assertSee('Scanned basket');
+
+        $this->postJson(route('shop.till.baskets.take-back', $id))
+            ->assertOk()->assertJsonPath('basket.state', 'building');
+        $this->assertSame(0, DB::connection('pos')->table('SHAREDTICKETS')->count());
+
+        $this->postJson(route('shop.till.baskets.abandon', $id))->assertOk()->assertJsonPath('today', []);
+    }
+
+    public function test_a_refusal_is_a_sentence_not_an_error_page(): void
+    {
+        $this->actingAs($user = $this->tillStaff());
+
+        $basket = $this->baskets()->open($user);
+
+        // Nothing on it yet.
+        $this->postJson(route('shop.till.baskets.send', $basket))->assertStatus(422)->assertJsonStructure(['message']);
+        $this->postJson(route('shop.till.baskets.take-back', $basket))->assertStatus(422)->assertJsonPath('message', 'This basket is not on the till.');
+
+        // A line of another basket is not this basket's to change.
+        $other = $this->baskets()->open($user);
+        $line = $this->baskets()->add($other, self::DRINK, 1, $user);
+        $this->patchJson(route('shop.till.baskets.lines.update', [$basket, $line]), ['quantity' => 2])->assertNotFound();
+    }
+
+    public function test_the_button_products_come_with_prices(): void
+    {
+        $this->actingAs($this->tillStaff());
+
+        $this->getJson(route('shop.till.products', ['category' => 'SUB1']))
+            ->assertOk()
+            ->assertJsonPath('products.0.name', 'Lemons')
+            ->assertJsonPath('products.0.price', 0.5)
+            ->assertJsonPath('products.1.by_weight', true)
+            ->assertJsonPath('products.1.image_url', null);
+    }
+
+    public function test_the_pinned_page_lists_till_made_tickets_and_filters_them(): void
+    {
+        $this->actingAs($this->tillStaff(['till.pins.view']));
+
+        $fixtures = dirname(__DIR__, 2).'/Fixtures/till-pins/';
+        DB::connection('pos')->table('SHAREDTICKETS')->insert([
+            ['ID' => 't-1', 'NAME' => 'Jessika - (07:53 120)', 'CONTENT' => file_get_contents($fixtures.'till-made-plain.bin'), 'PICKUPID' => 0],
+            ['ID' => 't-3', 'NAME' => 'Unreadable', 'CONTENT' => 'not a ticket', 'PICKUPID' => 0],
+        ]);
+
+        $this->get(route('shop.till.pinned'))
+            ->assertOk()
+            ->assertSee('Jessika - (07:53 120)')
+            ->assertSee('30.38')
+            ->assertSee('Pinned at a till')
+            ->assertSee('could not be read')
+            // No way to remove anything from here yet.
+            ->assertDontSee('Remove');
+
+        $this->get(route('shop.till.pinned', ['from' => 'osm']))->assertOk()->assertDontSee('Jessika')->assertSee('No tickets of this kind');
+
+        // Without till.use the back button goes Home, not to the Till screen.
+        $this->get(route('shop.till.pinned'))->assertSee(route('shop.home'));
     }
 }

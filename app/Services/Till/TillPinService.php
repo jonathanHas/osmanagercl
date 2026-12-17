@@ -291,6 +291,117 @@ class TillPinService
     }
 
     /**
+     * Hash of a pinned ticket's bytes: what a screen showed, so a later action
+     * can tell whether the till has changed the ticket since.
+     */
+    public static function contentHash(?string $content): string
+    {
+        return hash('sha256', (string) $content);
+    }
+
+    /**
+     * Take a ticket that a till pinned off the pinned list and keep it here,
+     * byte for byte, so restore() can put it back as it was.
+     *
+     * `$seenHash` is the hash of the ticket the person was looking at. The row
+     * is deleted only if it still holds those bytes, so a ticket a till has
+     * opened and pinned again in the meantime is left alone. Tickets this app
+     * sent are not kept this way: they have their own Remove, and their basket
+     * or order can send them again.
+     *
+     * @param  array{total: ?float, lines: ?int, pinned_at: ?\DateTimeInterface}  $summary  what the ticket was read as, for lists
+     */
+    public function store(string $ticketId, string $seenHash, User $user, array $summary = []): TillStoredTicket
+    {
+        $this->guardEnabled();
+
+        $row = SharedTicket::query()->toBase()->where('ID', $ticketId)->first(['ID', 'NAME', 'CONTENT', 'APPUSER', 'PICKUPID']);
+
+        if ($row === null) {
+            throw new DomainException('That ticket is no longer on the till. A till has opened it or removed it.');
+        }
+
+        if (TillPin::query()->live()->where('uuid', $ticketId)->exists()) {
+            throw new DomainException('That ticket was sent from here. Remove it from its basket or order instead.');
+        }
+
+        $content = $row->CONTENT === null ? null : (string) $row->CONTENT;
+
+        if (! hash_equals(self::contentHash($content), $seenHash)) {
+            throw new DomainException('That ticket has changed at the till since this page was loaded. Look at it again first.');
+        }
+
+        // Kept before it is deleted: if the delete then fails the copy is
+        // dropped, and a ticket is never off the till without a copy here.
+        $stored = TillStoredTicket::create([
+            'ticket_id' => (string) $row->ID,
+            'name' => (string) $row->NAME,
+            'app_user' => $row->APPUSER,
+            'pickup_id' => (int) $row->PICKUPID,
+            'content' => $content === null ? null : base64_encode($content),
+            'content_hash' => self::contentHash($content),
+            'total' => $summary['total'] ?? null,
+            'line_count' => $summary['lines'] ?? null,
+            'pinned_at' => $summary['pinned_at'] ?? null,
+            'stored_by' => $user->id,
+            'stored_at' => now(),
+        ]);
+
+        try {
+            // The content is part of the condition, so the bytes deleted are the bytes kept.
+            $deleted = SharedTicket::query()
+                ->where('ID', $ticketId)
+                ->when($content === null, fn ($query) => $query->whereNull('CONTENT'), fn ($query) => $query->where('CONTENT', $content))
+                ->delete();
+        } catch (Throwable $e) {
+            $stored->delete();
+
+            throw $e;
+        }
+
+        if ($deleted === 0) {
+            $stored->delete();
+
+            throw new DomainException('A till has just opened or changed that ticket, so it was left where it is.');
+        }
+
+        return $stored;
+    }
+
+    /**
+     * Put a kept ticket back on the till's pinned list exactly as it was taken
+     * off: same id, name, pickup number and bytes.
+     */
+    public function restore(TillStoredTicket $stored, User $user): void
+    {
+        $this->guardEnabled();
+
+        if ($stored->restored_at !== null) {
+            throw new DomainException('That ticket has already been put back on the till.');
+        }
+
+        $content = $stored->bytes();
+
+        if ($content === false || ($content !== null && ! hash_equals($stored->content_hash, self::contentHash($content)))) {
+            throw new DomainException('The kept copy of that ticket is damaged, so it was not put back.');
+        }
+
+        if (SharedTicket::query()->whereKey($stored->ticket_id)->exists()) {
+            throw new DomainException('A ticket with the same id is already on the till, so this one was not put back.');
+        }
+
+        SharedTicket::query()->insert([
+            'ID' => $stored->ticket_id,
+            'NAME' => $stored->name,
+            'CONTENT' => $content,
+            'APPUSER' => $stored->app_user,
+            'PICKUPID' => $stored->pickup_id,
+        ]);
+
+        $stored->update(['restored_at' => now(), 'restored_by' => $user->id]);
+    }
+
+    /**
      * Everything the Till card on an order's page shows: what would be sent
      * now, the tickets sent so far and where each stands. Checks for a sale
      * first. Touches the till only when sending is switched on or the order

@@ -95,9 +95,21 @@ class TillCatalogue
         return $products->map(fn (Product $product) => [
             'code' => (string) $product->CODE,
             'name' => (string) $product->NAME,
-            'price' => round((float) $product->getRawOriginal('PRICESELL') * (1 + ($taxes[(string) $product->TAXCAT]->rate ?? 0.0)), 2),
+            'price' => $this->gross($product, $taxes),
             'by_weight' => isset($weighed[(string) $product->CODE]),
         ])->values()->all();
+    }
+
+    /** The price on the product's button: its till price with VAT. */
+    public function price(Product $product): float
+    {
+        return $this->gross($product, $this->builder->taxes());
+    }
+
+    /** @param  array<string, TillTax>  $taxes */
+    private function gross(Product $product, array $taxes): float
+    {
+        return round((float) $product->getRawOriginal('PRICESELL') * (1 + ($taxes[(string) $product->TAXCAT]->rate ?? 0.0)), 2);
     }
 
     /** Is this product asked for as a weight? See config/till.php. */
