@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **🎁 Hampers: sold at the till means collected** (2026-12-17): when a hamper order's ticket is paid at the till, the order is marked Collected as well as paid, and leaves the open list. Sample hampers are not affected.
 - **🎁 Hampers: different hampers for one customer** (2026-12-17)
   - The hamper form has **Save and add another hamper**, so an order for several different hampers is taken one after the other without leaving the form.
   - A hamper order's page has **Add another hamper**: a copy for the same customer that is then changed, packed, photographed, collected, paid for and sent to the till on its own. **Split off one** takes one hamper out of an order for several of the same.

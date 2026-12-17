@@ -485,6 +485,10 @@ class TillPinTest extends TestCase
         $this->assertSame(CustomerRequest::PAYMENT_CARD, $order->refresh()->payment_status);
         $this->assertSame([$pin->id => TillPin::STATE_SOLD], $this->till()->states([$pin]));
 
+        // Sold is handed over: the order is collected and closed without anyone pressing it.
+        $this->assertSame('collected', $order->load('items')->packingState());
+        $this->assertFalse($order->isOpen());
+
         // Found once only.
         $this->assertSame(0, $this->till()->sync());
 
@@ -527,6 +531,8 @@ class TillPinTest extends TestCase
 
         $this->assertSame('cash,paperin', $pin->refresh()->payment);
         $this->assertFalse($order->refresh()->isPaid());
+        // Collected all the same; only the payment is left for staff.
+        $this->assertFalse($order->isOpen());
     }
 
     public function test_a_cash_sale_marks_the_order_paid_cash_and_never_changes_one_already_paid(): void

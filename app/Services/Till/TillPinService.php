@@ -12,6 +12,7 @@ use App\Models\TillBasketLine;
 use App\Models\TillPin;
 use App\Models\TillStoredTicket;
 use App\Models\User;
+use App\Services\ChristmasOrderService;
 use App\Support\PosProductAttributes;
 use DomainException;
 use Illuminate\Support\Collection;
@@ -53,7 +54,11 @@ class TillPinService
         'magcard' => CustomerRequest::PAYMENT_CARD,
     ];
 
-    public function __construct(private SharedTicketEncoder $encoder, private TillTicketBuilder $builder) {}
+    public function __construct(
+        private SharedTicketEncoder $encoder,
+        private TillTicketBuilder $builder,
+        private ChristmasOrderService $orders,
+    ) {}
 
     public function enabled(): bool
     {
@@ -603,6 +608,16 @@ class TillPinService
 
         if ($order !== null && $status !== null && ! $order->isHamperSample() && ! $order->isPaid()) {
             $order->forceFill(['payment_status' => $status])->save();
+        }
+
+        // Paid for at the till is handed over: a customer's hamper order is
+        // finished, whatever it was paid with, so nobody has to press Collected.
+        // Logged against whoever sent the ticket. A sample hamper stays, to be
+        // sent again.
+        $by = $pin->pusher ?? $order?->creator;
+
+        if ($order !== null && $order->isHamperOrder() && $order->isOpen() && $by !== null) {
+            $this->orders->setStage($order, 'collected', $by);
         }
     }
 

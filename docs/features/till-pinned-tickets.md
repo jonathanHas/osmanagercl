@@ -50,6 +50,7 @@ Every push is a row in `till_pins` (`App\Models\TillPin`); its `uuid` is the `SH
 - **Update on till** appears when the order, or a till price, has changed since the ticket was sent. It rewrites the row in one statement keyed on the pin's id; if a till opened the ticket a moment before, nothing is written.
 - **Remove from till** deletes the row. If the row has already gone it only closes the record ("Stop following").
 - **Sale**: `TillPinService::sync()` looks through receipts since the push for sale tickets (`TICKETTYPE` 0, so not refunds) with `osm.pin` on a line. It records the receipt, ticket number, tenders and total on the pin. One plain tender sets the order's payment: `cash` → Paid cash, `magcard` → Paid card. Split or other tenders are shown on the card and the order is left for staff; an order already marked paid is never changed. A sample hamper has no payment status.
+- **Collected**: a customer's hamper order whose ticket is sold is also moved to Collected (`ChristmasOrderService::setStage()`, logged against whoever sent the ticket), whatever it was paid with, so it closes without anyone pressing Collected. A sample hamper stays open to be sent again.
 - `sync()` runs when an order or sample page is opened and from `till:sync-pins` every five minutes (`routes/console.php`). It reads the till only, and only while a sent ticket is neither pinned nor sold.
 - A customer order has one ticket on the till at a time; once it is sold or removed it can be sent again. A sample hamper can have several.
 
