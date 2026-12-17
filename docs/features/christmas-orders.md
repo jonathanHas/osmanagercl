@@ -21,7 +21,7 @@ All need `customer-requests.manage`; the route names are `customer-requests.chri
 - **Customer block**: name, phone, contact method, collection day (required), collection time (Any time / AM / PM / a typed time) and payment (Not paid / Paid cash / Paid card). No prices are calculated.
 - **Items**: tabs for Veg, Fruit and Cheese. Each lists the favourites first, then every other product of that section on the till screen, with a quantity box and a unit beside it. Typing a quantity puts the item on the order; Enter moves to the next quantity box.
 - **Units**: each, kg, bag, bunch, € worth. The unit starts as the favourite's default; for a till product, kg unless its F&V label unit is "each"; cheese is always kg (the till's `ISSCALE` flag is off for every cheese, so it is not used). The unit can still be changed per line, for example to € worth.
-- **Search**: filters all three sections as you type. When nothing listed matches it searches the whole shop (`GET /api/products/search`); a product picked there that is not veg, fruit or cheese goes under an **Other** tab.
+- **Search**: filters all three sections as you type and, at the same time, searches the whole shop (`GET /api/products/search`, 50 per page), listing the hits under **Elsewhere in the shop**. A product picked there that is not veg, fruit or cheese goes under the **Other** tab, by the item. The tab is always shown, so staff can see that crackers, wine or anything else on the till can go on the order. While a listed row matches, shop-wide hits from the veg, fruit and cheese categories are left out (`elsewhere` in `christmas-order.js`): they are varieties that are not on the till screen and would bury the other products.
 - **Add as typed**: adds the search text as a line with no product. It is saved as typed and matched to the exact item later, on the Totals screen.
 - **On this order**: the lines so far, each with a note ("small ones") and a **+** that adds a second line of the same item (another unit, or another size of piece).
 
@@ -34,7 +34,7 @@ Every product row carries its picture: on the form's list and order summary, the
 A hamper order is a Christmas order with `hamper_count` set (`CustomerRequest::isHamperOrder()`); migration `2026_12_05_000003`. It is taken on its own form (`/customer-requests/christmas/hampers/create`, the same `form.blade.php` with `$hamper = true`) and then lives in the same list, packing sheet and stages as any other Christmas order.
 
 - **Header**: the same customer, collection and payment fields, plus how many hampers, the budget for each (`hamper_budget`, optional) and "What the customer wants" (the order's `notes`). A note alone is enough to save the order.
-- **Contents** are per hamper. The form lists cheese (favourites first, by kg); every search also looks through the whole shop, and anything that is not cheese is added under "Other products" by the item. Typed lines work as elsewhere.
+- **Contents** are per hamper. The form lists cheese (favourites first, by kg); the search looks through the whole shop as on the order form, and anything that is not cheese is added under "Other products" by the item. Typed lines work as elsewhere.
 - **Prices**: rows and search results show the till price, VAT included. The form adds the contents up against the budget ("Left to fill" / "Over budget by") in `christmas-order.js`. On save `ChristmasOrderService::hamperLines()` reads each line's price from the till again and stores it in `customer_request_items.unit_price`; nothing posted by the form is trusted for price. A line by "€ worth" counts as its amount; a typed line has no price and is left out of the total, with a notice saying so.
 - **The hamper line**: the service keeps one line with `section = hamper`, quantity = number of hampers, so an order with no contents can still be marked Packed and Collected. The form never posts or shows it (the request refuses `section=hamper`), and it keeps its id across edits.
 - **Totals**: a hamper order's content lines are multiplied by the number of hampers; the hamper line itself is left out.
@@ -42,6 +42,10 @@ A hamper order is a Christmas order with `hamper_count` set (`CustomerRequest::i
 - **Hamper photos** (`/customer-requests/christmas/hampers`): every photographed hamper, newest first and across years, with the customer, budget, contents value and note, linking to the order.
 
 - **Till**: with `TILL_PINS_ENABLED` on, the order's page has a Till card that sends the order to the till's pinned tickets, and marks it paid once the ticket is cashed out. See [Till Pinned Tickets](./till-pinned-tickets.md).
+
+## Scanning with a phone's camera
+
+The form's search box has a camera button on touch devices (`shop-touch-only`). `resources/js/shop/camera-scan.js` is the camera half of the Shop scan field as a mixin (start, freeze on the frame read, resume): the form cannot use `<x-shop.scan-input>`, which keeps its own field focused and catches every keystroke. Each code goes to the form's `onScan()`: a product already listed gets a quantity of 1, or one more if it is sold by the item; anything else is looked up through the product search and added. Nothing is focused, so the keyboard stays down. The camera needs HTTPS, as on every Shop scan screen.
 
 ## Several hampers for one customer
 

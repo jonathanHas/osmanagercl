@@ -5,20 +5,20 @@
  * the till screen), each `{ section, code, name, unit, favourite }`. A row with
  * a quantity is a line of the order; the rest are just offers.
  *
- * The search box filters those rows as you type. When nothing listed matches it
- * asks the shop-wide product search (product-typeahead), and the text can
- * always be added as typed: a line with no product, for someone to match to the
- * exact item later.
+ * The search box filters those rows as you type and also asks the shop-wide
+ * product search (product-typeahead), so anything else on the till can go on
+ * the order under "Other". The text can always be added as typed: a line with
+ * no product, for someone to match to the exact item later.
  *
  * `seed` is the order's lines on an edit, or the old input after a bounced
  * save. `categorySections` maps a POS category to a section, for products found
  * by the shop-wide search.
  *
- * `options.hamper` turns it into the hamper form: the list is cheese only, every
- * search also looks in the rest of the shop (that is where a hamper's other
- * contents come from), rows carry the till price, and the lines are priced and
- * added up against `options.budget` for each of `options.count` hampers.
+ * `options.hamper` turns it into the hamper form: the list is cheese only, rows
+ * carry the till price, and the lines are priced and added up against
+ * `options.budget` for each of `options.count` hampers.
  */
+import cameraScan from './camera-scan.js';
 import mix from './mix.js';
 import productImages from './product-images.js';
 import productTypeahead from './product-typeahead.js';
@@ -61,7 +61,9 @@ const makeRow = (row) => ({
     text: `${fold(row.name)} ${row.code ?? ''}`,
 });
 
-export default (catalogue = [], seed = [], categorySections = {}, sectionLabels = {}, options = {}) => mix(productImages(), productTypeahead(), {
+export default (catalogue = [], seed = [], categorySections = {}, sectionLabels = {}, options = {}) => mix(productImages(), productTypeahead(), cameraScan(), {
+    // What the last camera scan did: { ok, text }, shown under the search box.
+    scanNote: null,
     rows: [],
     tab: options.hamper ? 'cheese' : 'veg',
     hamper: Boolean(options.hamper),
@@ -147,9 +149,23 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
         return this.lines.filter((row) => row.section === section).length;
     },
 
-    /** Products from the shop-wide search that belong to no tab get one of their own. */
-    get hasOther() {
-        return this.rows.some((row) => row.section === 'other');
+    /** A wide page, so "apple" reaches the juice past every variety of apple. */
+    searchParams(q) {
+        return { q, per_page: 50 };
+    },
+
+    /**
+     * Shop-wide hits to offer under the listed rows: not the rows themselves,
+     * and, while the list has a match, nothing from the list's own categories
+     * (varieties that are not on the till screen would bury the other products).
+     */
+    get elsewhere() {
+        const visible = this.visible;
+        const listed = new Set(visible.map((row) => row.code).filter(Boolean));
+
+        return this.results
+            .filter((p) => ! listed.has(p.code) && ! (visible.length && categorySections[p.category_id]))
+            .slice(0, 20);
     },
 
     isOn(row) {
@@ -247,11 +263,11 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
     },
 
     /**
-     * Typing filters what is listed. Only when nothing listed matches does it
-     * ask the shop-wide search, so the common case costs no request.
+     * Typing filters what is listed and looks through the rest of the shop, so
+     * a product outside veg, fruit and cheese is offered without asking.
      */
     onType() {
-        if (this.filtering && (this.hamper || ! this.visible.length)) {
+        if (this.filtering) {
             this.search();
 
             return;
@@ -299,6 +315,89 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
         });
     },
 
+    /**
+     * A barcode read by the camera: the product goes on the order with a
+     * quantity of 1, a second scan of something sold by the item counts one
+     * more, and the search box is left alone. Nothing is focused, so the
+     * phone's keyboard does not come up between scans.
+     */
+    async onScan(code) {
+        this.scanNote = null;
+
+        let row = this.rows.find((r) => r.code === code && r.qty !== '') ?? this.rows.find((r) => r.code === code);
+
+        if (! row) {
+            const product = await this.lookUp(code);
+
+            if (product === false) {
+                this.scanNote = { ok: false, text: this.searchMessage || 'Could not look that barcode up. Try again.' };
+
+                return;
+            }
+
+            if (product === null) {
+                this.scanNote = { ok: false, text: `Nothing on the till has the barcode ${code}.` };
+
+                return;
+            }
+
+            // The search can find a product by a barcode other than its main one.
+            row = this.rows.find((r) => r.code === product.code && r.qty !== '') ?? this.rows.find((r) => r.code === product.code);
+
+            if (! row) {
+                const section = categorySections[product.category_id] ?? 'other';
+
+                this.add({
+                    section,
+                    code: product.code,
+                    name: product.name,
+                    image_url: product.image_url ?? null,
+                    price: this.hamper ? (product.price_with_vat ?? null) : null,
+                    unit: this.hamper && section === 'cheese' ? 'kg' : 'unit',
+                }, null, false);
+                this.scanNote = { ok: true, text: `Added ${product.name}.` };
+
+                return;
+            }
+        }
+
+        if (row.qty === '') {
+            row.qty = '1';
+            this.scanNote = { ok: true, text: `Added ${row.name}.` };
+        } else if (row.unit === 'unit') {
+            row.qty = String(amount(row.qty) + 1);
+            this.scanNote = { ok: true, text: `${row.name}: now ${row.qty}.` };
+        } else {
+            this.scanNote = { ok: true, text: `${row.name} is already on. Change its amount in the list.` };
+        }
+    },
+
+    /**
+     * The till product for a scanned code: the product, null when there is
+     * none, false when the search itself failed. Uses the search box's own
+     * request and puts the box back as it was.
+     */
+    async lookUp(code) {
+        const typed = this.query;
+
+        this.query = code;
+        await this.search();
+
+        const hits = this.results;
+        const failed = this.searchError !== null;
+
+        this.query = typed;
+        this.results = [];
+        this.answered = null;
+        this.onType();
+
+        if (failed) {
+            return false;
+        }
+
+        return hits.find((p) => p.code === code) ?? (hits.length === 1 ? hits[0] : null);
+    },
+
     /** What was typed, as a line of its own in the tab that is open. */
     addTyped() {
         const name = this.query.trim();
@@ -317,7 +416,7 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
         this.add({ section: row.section, code: row.code, name: row.name, unit: row.unit, image_url: row.image_url, price: row.price }, row);
     },
 
-    add(values, after = null) {
+    add(values, after = null, focus = true) {
         const row = makeRow({ ...values, qty: '1', added: true });
         const index = after ? this.rows.indexOf(after) : -1;
 
@@ -332,7 +431,9 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
             this.tab = row.section;
         }
 
-        this.focusQty(row);
+        if (focus) {
+            this.focusQty(row);
+        }
     },
 
     /** Take a line off the order. A row the catalogue lists stays, emptied. */

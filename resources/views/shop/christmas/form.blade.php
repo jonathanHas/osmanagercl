@@ -15,10 +15,12 @@
     // A sample hamper: the hamper form without a customer, a collection day or a count.
     $sample = $sample ?? false;
 
-    // The hamper form lists cheese; everything else in a hamper comes from the search.
+    // The hamper form lists cheese, the order form veg, fruit and cheese; anything
+    // else in the shop comes from the search and sits under the last tab.
     $sections = $hamper
         ? [Line::SECTION_CHEESE => 'Cheese', Line::SECTION_OTHER => 'Other products']
-        : array_intersect_key(Line::SECTION_LABELS, array_flip(ChristmasOrderService::FORM_SECTIONS));
+        : array_intersect_key(Line::SECTION_LABELS, array_flip(ChristmasOrderService::FORM_SECTIONS))
+            + [Line::SECTION_OTHER => Line::SECTION_LABELS[Line::SECTION_OTHER]];
     $categorySections = $hamper
         ? array_filter(ChristmasOrderService::CATEGORY_SECTIONS, fn ($section) => $section === Line::SECTION_CHEESE)
         : ChristmasOrderService::CATEGORY_SECTIONS;
@@ -199,28 +201,32 @@
                                     <span class="shop-pill shop-pill--ok" x-show="count('{{ $key }}')" x-cloak x-text="count('{{ $key }}')"></span>
                                 </button>
                             @endforeach
-                            @unless ($hamper)
-                                <button class="shop-seg__opt" type="button" x-show="hasOther" x-cloak
-                                        :aria-pressed="(! filtering && tab === 'other').toString()"
-                                        @click="tab = 'other'; query = ''; onType()">
-                                    Other
-                                    <span class="shop-pill shop-pill--ok" x-show="count('other')" x-text="count('other')"></span>
-                                </button>
-                            @endunless
                         </div>
                     </div>
 
+                    <div class="shop-xmas-find">
                     <div class="shop-search">
                         <x-shop.icon name="search" />
                         <input class="shop-input" type="search" x-model="query"
                                @input.debounce.250ms="onType()" @keydown.enter.prevent="onEnter()"
-                               placeholder="{{ $hamper ? 'Find a cheese or any product, or scan a barcode' : 'Find an item, or scan a barcode' }}" autocomplete="off" enterkeyhint="search"
-                               aria-label="{{ $hamper ? 'Find a cheese or any product in the shop' : 'Find an item in veg, fruit and cheese' }}">
+                               placeholder="{{ $hamper ? 'Find a cheese or any product, or scan a barcode' : 'Find any product, or scan a barcode' }}" autocomplete="off" enterkeyhint="search"
+                               aria-label="{{ $hamper ? 'Find a cheese or any product in the shop' : 'Find veg, fruit, cheese or any product in the shop' }}">
+                    </div>
+                        {{-- A phone or tablet has no scanner but its camera. --}}
+                        <button class="shop-iconbtn shop-touch-only" type="button" :aria-pressed="cameraOpen.toString()"
+                                aria-label="Scan barcodes with the camera" title="Scan with the camera" @click="toggleCamera()">
+                            <x-shop.icon name="camera" />
+                        </button>
                     </div>
 
-                    @if ($hamper)
-                        <p class="shop-meta" x-show="! filtering && tab === 'other' && ! visible.length" x-cloak>Search above to add crackers, chutney, chocolate or anything else in the shop.</p>
-                    @endif
+                    <div class="shop-scan" :class="cameraOpen && 'is-camera'" x-show="cameraOpen" x-cloak>
+                        {{-- html5-qrcode replaces the children of its mount, so it gets its own empty div. --}}
+                        <div class="shop-scan__camera"><div class="shop-scan__mount" :id="cameraId"></div><div class="shop-scan__reticle"></div><span class="shop-scan__camlabel" x-text="cameraPaused ? 'Got it' : 'Point at the barcode'">Point at the barcode</span></div>
+                    </div>
+                    <p class="shop-notice" x-show="cameraError" x-cloak><x-shop.icon name="alert" size="sm" /><span x-text="cameraError"></span></p>
+                    <p class="shop-xmas-scanned" x-show="scanNote" x-cloak :class="scanNote && ! scanNote.ok && 'is-bad'" role="status" x-text="scanNote?.text"></p>
+
+                    <p class="shop-meta" x-show="! filtering && tab === 'other' && ! visible.length" x-cloak>Search above to add crackers, chutney, chocolate or anything else in the shop.</p>
 
                     <div class="shop-list" x-show="visible.length" x-cloak>
                         <template x-for="row in visible" :key="row.key">
@@ -243,16 +249,16 @@
                     </div>
 
                     <div class="shop-stack shop-stack--tight" x-show="filtering" x-cloak>
-                        <p class="shop-meta" x-show="! visible.length && ! results.length && ! noMatches && ! searchError">Not in the list. Looking in the rest of the shop&hellip;</p>
+                        <p class="shop-meta" x-show="! visible.length && ! elsewhere.length && ! noMatches && ! searchError">Not in the list. Looking in the rest of the shop&hellip;</p>
 
                         {{-- A failed search must not read as "no products". --}}
                         <p class="shop-notice" x-show="searchError"><x-shop.icon name="alert" size="sm" /><span x-text="searchMessage"></span></p>
-                        <p class="shop-meta" x-show="noMatches">Nothing in the shop matches.</p>
+                        <p class="shop-meta" x-show="noMatches && ! visible.length">Nothing in the shop matches.</p>
 
-                        <div class="shop-stack shop-stack--tight" x-show="results.length">
+                        <div class="shop-stack shop-stack--tight" x-show="elsewhere.length">
                             <h3 class="shop-field__label">Elsewhere in the shop</h3>
                             <div class="shop-list">
-                                <template x-for="p in results" :key="p.id">
+                                <template x-for="p in elsewhere" :key="p.id">
                                     <button class="shop-row" type="button" @click="pickResult(p)">
                                         <x-shop.product-thumb />
                                         <div class="shop-row__main">
@@ -269,10 +275,6 @@
                         </div>
 
                         <div class="shop-inline">
-                            <button class="shop-btn shop-btn--ghost" type="button" x-show="visible.length && ! results.length" @click="search()">
-                                <x-shop.icon name="search" />
-                                Search the whole shop
-                            </button>
                             <button class="shop-btn shop-btn--secondary" type="button" @click="addTyped()">
                                 <x-shop.icon name="plus" />
                                 <span>Add &ldquo;<span x-text="query.trim()"></span>&rdquo; as typed</span>
@@ -339,19 +341,24 @@
                 </section>
             </div>
 
-            <div class="shop-actions">
-                <a class="shop-btn shop-btn--secondary shop-btn--lg" href="{{ $back }}">Cancel</a>
+            <div class="shop-actions {{ $hamper && ! $sample ? 'shop-xmas-actions' : '' }}">
+                <a class="shop-btn shop-btn--secondary shop-btn--lg shop-xmas-cancel" href="{{ $back }}">Cancel</a>
                 @if ($hamper && ! $sample)
                     {{-- Saves this hamper, then opens a copy of it for the same customer. --}}
                     <button class="shop-btn shop-btn--secondary shop-btn--lg" type="submit" name="then" value="another">
                         <x-shop.icon name="plus" />
                         <span class="shop-xmas-wide">Save and add another hamper</span>
-                        <span class="shop-xmas-narrow">Save + another</span>
+                        <span class="shop-xmas-narrow">Another</span>
                     </button>
                 @endif
                 <button class="shop-btn shop-btn--primary shop-btn--lg" type="submit">
                     <x-shop.icon name="check" />
-                    {{ $sample ? 'Save sample' : 'Save order' }}
+                    @if ($hamper && ! $sample)
+                        <span class="shop-xmas-wide">Save order</span>
+                        <span class="shop-xmas-narrow">Save</span>
+                    @else
+                        {{ $sample ? 'Save sample' : 'Save order' }}
+                    @endif
                 </button>
             </div>
         </form>

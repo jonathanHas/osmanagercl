@@ -858,6 +858,13 @@ textarea.shop-input { min-height: 112px; padding: 14px 20px; border-radius: var(
 /* Hamper orders: the customer's own words, the photo, and the gallery of them. */
 .shop .shop-xmas-note { display: flex; flex-direction: column; gap: 4px; padding: var(--shop-space-3) var(--shop-space-4); border-radius: var(--shop-radius-md); background: var(--shop-warn-soft); color: var(--shop-ink); font-size: var(--shop-fs-md); font-weight: var(--shop-fw-medium); white-space: pre-line; }
 .shop .shop-xmas-narrow { display: none; }
+/* The form's search box with the camera button beside it, and what the last scan did. */
+.shop .shop-xmas-find { display: flex; align-items: center; gap: var(--shop-space-2); }
+.shop .shop-xmas-find > .shop-search { flex: 1; min-width: 0; }
+.shop .shop-xmas-find > .shop-iconbtn { flex: none; }
+.shop .shop-xmas-find > .shop-iconbtn[aria-pressed="true"] { background: var(--shop-accent-soft); }
+.shop .shop-xmas-scanned { padding: var(--shop-space-2) var(--shop-space-4); border-radius: var(--shop-radius-md); background: var(--shop-ok-soft); color: var(--shop-ok-ink); font-size: var(--shop-fs-sm); font-weight: var(--shop-fw-heavy); }
+.shop .shop-xmas-scanned.is-bad { background: var(--shop-bad-soft); color: var(--shop-bad-ink); }
 .shop .shop-xmas-over { color: var(--shop-bad-ink); }
 .shop .shop-xmas-photo { display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: var(--shop-radius-md); background: var(--shop-surface-2); }
 .shop .shop-xmas-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--shop-space-4); }
@@ -896,7 +903,19 @@ textarea.shop-input { min-height: 112px; padding: 14px 20px; border-radius: var(
   .shop .shop-xmas-row > .shop-thumb, .shop .shop-xmas-row > .shop-row__lead { width: 40px; height: 40px; }
   .shop .shop-xmas-row > .shop-row__lead > .shop-ico { width: 20px; height: 20px; }
   .shop .shop-xmas-row .shop-row__title { font-size: var(--shop-fs-sm); overflow-wrap: break-word; }
-  .shop .shop-xmas-row > .shop-input { width: 60px; padding: 0 6px; }
+  .shop .shop-xmas-row > .shop-input { width: 72px; padding: 0 6px; }
+  /* The name gets the whole first line; the amount and unit sit under it, so "Goatcheese" is not broken across three. */
+  .shop .shop-xmas-row { flex-wrap: wrap; }
+  .shop .shop-xmas-row > .shop-row__main { flex: 1 1 calc(100% - 60px); }
+  .shop .shop-xmas-row > .shop-input { margin-left: auto; }
+  /* Choices that would run off the side (Email, A time) fold into rows; a hidden sideways scroll is never found. */
+  .shop .shop-xmas-fields .shop-seg--block { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: var(--shop-radius-lg); }
+  .shop .shop-xmas-fields .shop-seg--block:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .shop .shop-xmas-fields .shop-seg--block > .shop-seg__opt { padding: 0 8px; }
+  .shop .shop-xmas .shop-seg__opt { padding: 0 12px; }
+  /* Three buttons on the hamper form: Cancel is the back arrow's job on a phone. */
+  .shop .shop-xmas-actions > .shop-btn { padding: 0 12px; }
+  .shop .shop-xmas-actions > .shop-xmas-cancel { display: none; }
   .shop .shop-xmas-row > .shop-select { width: 98px; padding: 0 30px 0 12px; font-size: var(--shop-fs-sm); background-position: right 8px center; }
   /* Totals: who it is for drops under the name, total and button, full width. */
   .shop .shop-xmas-total > .shop-row__main { display: contents; }

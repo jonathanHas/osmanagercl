@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **🎄 Christmas orders: any product in the shop** (2026-12-17): the order form's search now looks through the whole shop as you type, not only when no veg, fruit or cheese matched, and lists the hits under *Elsewhere in the shop*. The **Other** tab is always shown, with a line saying to search. No server change; needs `npm run build`.
+- **🎄 Christmas and hamper order form on a phone** (2026-12-17): a camera button beside the search box scans barcodes straight onto the order (a second scan of an item counts one more; the keyboard stays down between scans). On a phone the product name gets its own line above the amount and unit, the contact, collection time and payment choices fold into rows so none is hidden off the side, and the hamper form's buttons fit (Another / Save). New `resources/js/shop/camera-scan.js`; needs `npm run build`.
 - **🎁 Hampers: sold at the till means collected** (2026-12-17): when a hamper order's ticket is paid at the till, the order is marked Collected as well as paid, and leaves the open list. Sample hampers are not affected.
 - **🎁 Hampers: different hampers for one customer** (2026-12-17)
   - The hamper form has **Save and add another hamper**, so an order for several different hampers is taken one after the other without leaving the form.
