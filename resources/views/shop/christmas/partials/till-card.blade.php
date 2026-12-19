@@ -36,7 +36,7 @@
                 $state = $till['states'][$pin->id] ?? TillPin::STATE_OPEN;
                 $stale = $preview !== null && $pin->content_hash !== $preview['hash'];
             @endphp
-            <div class="shop-stack shop-stack--tight" x-data="{ sure: false }">
+            <div class="shop-stack shop-stack--tight" x-data="{ sure: false, again: false }">
                 <div class="shop-inline">
                     <span class="shop-pill {{ $tone[$state] }}">{{ TillPin::STATE_LABELS[$state] }}</span>
                     <span class="shop-row__qty">€{{ number_format((float) $pin->total, 2) }}</span>
@@ -51,7 +51,11 @@
                     <p class="shop-meta">
                         Sent {{ $pin->pushed_at->format('D j M H:i') }}. It has left the pinned list: a till has it open, or it was deleted there.
                         It shows as sold here once it is paid.
+                        If no till has it open it has been lost, and can be sent again.
                     </p>
+                    @if ($till['enabled'])
+                        <p class="shop-notice" x-show="again" x-cloak><x-shop.icon name="alert" size="sm" /><span>Check first that no till has this ticket open. If one does, sending it again puts a second ticket for the same {{ $sample ? 'sample' : 'order' }} on the till.</span></p>
+                    @endif
                 @endif
 
                 @if ($stale && $state === TillPin::STATE_PINNED)
@@ -71,7 +75,18 @@
                             </form>
                         @endif
 
-                        <button class="shop-btn shop-btn--ghost" type="button" x-show="! sure" @click="sure = true">
+                        @if ($state === TillPin::STATE_OPEN)
+                            <button class="shop-btn shop-btn--primary" type="button" x-show="! again" @click="again = true; sure = false">
+                                <x-shop.icon name="cash" />
+                                Send to till again
+                            </button>
+                            <form method="POST" action="{{ route('customer-requests.christmas.till.resend', $pin) }}" x-show="again" x-cloak>
+                                @csrf
+                                <button class="shop-btn shop-btn--primary" type="submit">Yes, send it again</button>
+                            </form>
+                        @endif
+
+                        <button class="shop-btn shop-btn--ghost" type="button" x-show="! sure" @click="sure = true; again = false">
                             {{ $state === TillPin::STATE_PINNED ? 'Remove from till' : 'Stop following' }}
                         </button>
                         <form method="POST" action="{{ route('customer-requests.christmas.till.remove', $pin) }}" x-show="sure" x-cloak>

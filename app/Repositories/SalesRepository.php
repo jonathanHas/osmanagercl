@@ -768,6 +768,39 @@ class SalesRepository
     }
 
     /**
+     * Units sold TO the internal customers (Coffee and Kitchen) per product per day.
+     *
+     * The daily sales summary leaves these tickets out, so anything that plots the
+     * summary and wants the department split reads them here. Days are returned raw
+     * so the caller can bucket them (the Christmas weeks are not the recent weeks).
+     *
+     * @param  array  $productIds  Array of product IDs
+     * @return \Illuminate\Support\Collection<int, object{product_id: string, customer_name: string, sale_date: string, total_units: float}>
+     */
+    public function getInternalCustomerDailySales(array $productIds, Carbon $start, Carbon $end): \Illuminate\Support\Collection
+    {
+        if (empty($productIds)) {
+            return collect();
+        }
+
+        return DB::connection('pos')
+            ->table('TICKETLINES')
+            ->join('TICKETS', 'TICKETLINES.TICKET', '=', 'TICKETS.ID')
+            ->join('RECEIPTS', 'TICKETS.ID', '=', 'RECEIPTS.ID')
+            ->join('CUSTOMERS', 'TICKETS.CUSTOMER', '=', 'CUSTOMERS.ID')
+            ->whereIn('TICKETLINES.PRODUCT', $productIds)
+            ->whereIn('CUSTOMERS.NAME', ['Coffee', 'Kitchen'])
+            ->where('RECEIPTS.DATENEW', '>=', $start)
+            ->where('RECEIPTS.DATENEW', '<=', $end)
+            ->selectRaw('TICKETLINES.PRODUCT as product_id')
+            ->selectRaw('CUSTOMERS.NAME as customer_name')
+            ->selectRaw('DATE(RECEIPTS.DATENEW) as sale_date')
+            ->selectRaw('SUM(ABS(TICKETLINES.UNITS)) as total_units')
+            ->groupBy('TICKETLINES.PRODUCT', 'CUSTOMERS.NAME', 'sale_date')
+            ->get();
+    }
+
+    /**
      * Get Christmas window comparison for multiple products in bulk.
      * Includes weekly breakdown data needed for chart visualization.
      *

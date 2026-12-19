@@ -456,6 +456,77 @@ class TillPinTest extends TestCase
         $this->assertNotNull($pin->refresh()->removed_at);
     }
 
+    public function test_a_ticket_lost_at_the_till_is_sent_again_under_a_new_id(): void
+    {
+        $user = $this->staff();
+        $order = $this->hamperOrder();
+        $pin = $this->till()->push($order, $user);
+
+        // Still pinned: nothing is lost, so nothing is sent.
+        $this->actingAs($user)
+            ->get(route('customer-requests.christmas.show', $order))
+            ->assertDontSee('Send to till again');
+        $this->actingAs($user)
+            ->post(route('customer-requests.christmas.till.resend', $pin))
+            ->assertSessionHas('error');
+        $this->assertNull($pin->refresh()->removed_at);
+        $this->assertSame(1, TillPin::query()->count());
+
+        $this->openAtTill($pin);
+
+        $this->actingAs($user)
+            ->get(route('customer-requests.christmas.show', $order))
+            ->assertSee('Send to till again');
+
+        // Switched off: refused, and the lost ticket is still followed.
+        Config::set('till.pins_enabled', false);
+        $this->actingAs($user)
+            ->post(route('customer-requests.christmas.till.resend', $pin))
+            ->assertSessionHas('error');
+        $this->assertNull($pin->refresh()->removed_at);
+        Config::set('till.pins_enabled', true);
+
+        $this->actingAs($user)
+            ->post(route('customer-requests.christmas.till.resend', $pin))
+            ->assertSessionHas('success');
+
+        $this->assertNotNull($pin->refresh()->removed_at);
+        $this->assertSame($user->id, $pin->removed_by);
+        $this->assertNull($this->pinned($pin->uuid));
+
+        $new = $this->till()->livePin($order);
+        $this->assertNotNull($new);
+        $this->assertNotSame($pin->uuid, $new->uuid);
+        $this->assertSame($pin->total, $new->total);
+        $this->assertNotNull($this->pinned($new->uuid));
+        $this->assertStringContainsString($new->uuid, $this->pinned($new->uuid)->CONTENT);
+        $this->assertStringNotContainsString($pin->uuid, $this->pinned($new->uuid)->CONTENT);
+        $this->assertSame([$new->id => TillPin::STATE_PINNED], $this->till()->states([$new]));
+    }
+
+    public function test_a_ticket_that_turns_out_sold_is_not_sent_again(): void
+    {
+        $user = $this->staff();
+        $order = $this->hamperOrder();
+        $pin = $this->till()->push($order, $user);
+
+        $this->openAtTill($pin);
+        $this->sellAtTill($pin);
+
+        try {
+            $this->till()->resend($pin, $user);
+            $this->fail('A sold ticket was sent again.');
+        } catch (DomainException $e) {
+            $this->assertStringContainsString('sold', $e->getMessage());
+        }
+
+        $this->assertNotNull($pin->refresh()->sold_at);
+        $this->assertNull($pin->removed_at);
+        $this->assertSame(1, TillPin::query()->count());
+        $this->assertSame(0, DB::connection('pos')->table('SHAREDTICKETS')->count());
+        $this->assertSame(CustomerRequest::PAYMENT_CARD, $order->refresh()->payment_status);
+    }
+
     public function test_the_sale_is_found_and_the_order_marked_paid(): void
     {
         $user = $this->staff();

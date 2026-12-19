@@ -35,6 +35,11 @@ document.addEventListener('DOMContentLoaded', function () {
         { line: 'rgb(217, 119, 6)', fill: 'rgba(217, 119, 6, 0.15)' },
         { line: 'rgb(220, 38, 38)', fill: 'rgba(220, 38, 38, 0.15)' },
     ];
+    // Department lines keep the colours the review chart already gives them.
+    const DEPARTMENTS = [
+        { key: 'coffee', name: 'to coffee', icon: '☕', line: 'rgb(168, 85, 247)', dash: [] },
+        { key: 'kitchen', name: 'to kitchen', icon: '🍳', line: 'rgb(249, 115, 22)', dash: [4, 2] },
+    ];
     let data = null;
     let loading = null;
 
@@ -46,7 +51,14 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
     }))).then((payloads) => {
-        data = { years: payloads[0]?.years ?? [], window: payloads[0]?.window ?? '', products: Object.assign({}, ...payloads.map((p) => p.products)), details: Object.assign({}, ...payloads.map((p) => p.details || {})) };
+        data = {
+            years: payloads[0]?.years ?? [],
+            window: payloads[0]?.window ?? '',
+            products: Object.assign({}, ...payloads.map((p) => p.products)),
+            details: Object.assign({}, ...payloads.map((p) => p.details || {})),
+            // What went to the Coffee and Kitchen departments; "products" is till sales only.
+            internal: Object.fromEntries(DEPARTMENTS.map((d) => [d.key, Object.assign({}, ...payloads.map((p) => p.internal?.[d.key] || {}))])),
+        };
         return data;
     });
 
@@ -124,6 +136,29 @@ document.addEventListener('DOMContentLoaded', function () {
                 clip: false,
                 order: 1,
             });
+            // The recent weeks split out what went to coffee and the kitchen; do the same here.
+            DEPARTMENTS.forEach((dept) => {
+                const deptValues = data.internal[dept.key][productId]?.[year.year];
+                if (sparkline || !deptValues || sum(deptValues) <= 0) return;
+                peak = Math.max(peak, ...deptValues);
+                extra.push({
+                    label: 'Christmas ' + year.year + ' · ' + dept.name,
+                    data: new Array(offset).fill(null).concat(deptValues),
+                    borderColor: dept.line,
+                    backgroundColor: 'transparent',
+                    pointBackgroundColor: dept.line,
+                    pointBorderColor: dept.line,
+                    borderWidth: 2,
+                    borderDash: dept.dash,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    cubicInterpolationMode: 'monotone',
+                    fill: false,
+                    spanGaps: false,
+                    clip: false,
+                    order: 1,
+                });
+            });
         });
 
         const shift = labels.length;
@@ -175,17 +210,22 @@ document.addEventListener('DOMContentLoaded', function () {
     // ---- text line ------------------------------------------------------------
     const render = () => {
         slots().forEach((slot) => {
-            const sales = data.products[slot.dataset.christmasProduct] || {};
-            const any = data.years.some((y) => sum(sales[y.year]) > 0);
+            const productId = slot.dataset.christmasProduct;
+            const sales = data.products[productId] || {};
+            // "2025: 28 + ☕ 195": till sales, then what each department took.
+            const internal = (y) => DEPARTMENTS
+                .map((d) => ({ d, total: sum(data.internal[d.key][productId]?.[y.year]) }))
+                .filter((x) => x.total > 0);
+            const any = data.years.some((y) => sum(sales[y.year]) > 0 || internal(y).length > 0);
             slot.textContent = '';
             const tag = document.createElement('span');
             tag.className = 'font-medium';
             tag.textContent = '🎄 ';
             slot.appendChild(tag);
             slot.appendChild(document.createTextNode(any
-                ? data.years.map((y) => y.year + ': ' + units(sum(sales[y.year]))).join(' · ')
+                ? data.years.map((y) => y.year + ': ' + units(sum(sales[y.year])) + internal(y).map((x) => ' + ' + x.d.icon + ' ' + units(x.total)).join('')).join(' · ')
                 : 'no sales ' + data.years.map((y) => y.year).join('/')));
-            slot.title = 'Units sold over the ' + (data.years[0]?.weeks.length ?? 3) + ' weeks around ' + data.window + ' in each year';
+            slot.title = 'Units sold over the ' + (data.years[0]?.weeks.length ?? 3) + ' weeks around ' + data.window + ' in each year. Till sales first; ☕ went to coffee, 🍳 to the kitchen.';
             slot.classList.toggle('text-emerald-700', any);
             slot.classList.toggle('text-gray-400', !any);
             slot.hidden = false;

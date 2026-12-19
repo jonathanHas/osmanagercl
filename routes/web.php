@@ -1377,6 +1377,8 @@ Route::middleware('auth')->group(function () {
                     ->whereNumber('order')->name('till.push');
                 Route::put('/till/{pin}', [TillPinController::class, 'refresh'])
                     ->whereNumber('pin')->name('till.refresh');
+                Route::post('/till/{pin}/resend', [TillPinController::class, 'resend'])
+                    ->whereNumber('pin')->name('till.resend');
                 Route::delete('/till/{pin}', [TillPinController::class, 'remove'])
                     ->whereNumber('pin')->name('till.remove');
                 Route::get('/{order}', [ChristmasOrderController::class, 'show'])

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\SalesDailySummary;
+use App\Repositories\SalesRepository;
 use Carbon\Carbon;
 
 /**
@@ -22,6 +23,8 @@ class ChristmasSalesService
     public const WINDOW_END = '12-26';
 
     public const YEARS = 2;
+
+    public function __construct(private SalesRepository $salesRepository) {}
 
     /**
      * The last two Christmases that have already happened, latest first.
@@ -85,15 +88,59 @@ class ChristmasSalesService
      * @return array{
      *     years: array<int, array{year: int, weeks: array<int, array{start: string, label: string}>}>,
      *     window: string,
-     *     products: array<string, array<int, array<int, float>>>
+     *     products: array<string, array<int, array<int, float>>>,
+     *     internal: array{coffee: array, kitchen: array}
      * }
      */
     public function weeklyFor(array $productIds, ?Carbon $today = null): array
     {
-        return $this->weekly(
+        $payload = $this->weekly(
             $productIds === [] ? null : fn ($query) => $query->whereIn('product_id', $productIds),
             $today
         );
+        $payload['internal'] = $this->internalFor($productIds, $today);
+
+        return $payload;
+    }
+
+    /**
+     * What went to the Coffee and Kitchen departments over the same weeks.
+     *
+     * The sales summary holds till sales to customers only, so a product the
+     * coffee dock gets through (2L milk) would otherwise show its retail sales
+     * alone at Christmas while the recent weeks on the same chart show both.
+     * Same shape as "products", one map per department; a product appears only
+     * where it has something.
+     *
+     * @param  array<int, string>  $productIds
+     * @return array{coffee: array<string, array<int, array<int, float>>>, kitchen: array<string, array<int, array<int, float>>>}
+     */
+    public function internalFor(array $productIds, ?Carbon $today = null): array
+    {
+        $internal = ['coffee' => [], 'kitchen' => []];
+
+        foreach (array_reverse($this->years($today)) as $year) {
+            $weeks = $this->weeksFor($year);
+            $rows = $this->salesRepository->getInternalCustomerDailySales($productIds, $weeks[0]['start'], end($weeks)['end']);
+
+            foreach ($rows as $row) {
+                $department = strtolower((string) $row->customer_name);
+                $day = Carbon::parse($row->sale_date);
+
+                foreach ($weeks as $index => $week) {
+                    if ($day->betweenIncluded($week['start'], $week['end'])) {
+                        $internal[$department][(string) $row->product_id][$year] ??= array_fill(0, count($weeks), 0.0);
+                        $internal[$department][(string) $row->product_id][$year][$index] = round(
+                            $internal[$department][(string) $row->product_id][$year][$index] + (float) $row->total_units,
+                            2
+                        );
+                        break;
+                    }
+                }
+            }
+        }
+
+        return $internal;
     }
 
     /**

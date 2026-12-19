@@ -297,6 +297,53 @@ class TillPinService
     }
 
     /**
+     * Send an order's ticket again after it has left the pinned list without
+     * being sold: uniCenta loses a pinned ticket that is opened while no user
+     * is picked. The lost ticket's record is closed and a new ticket goes on
+     * the list under a new id, so it can never collide with the old one if a
+     * till does still hold it and pins it again.
+     */
+    public function resend(TillPin $pin, User $user): TillPin
+    {
+        $this->guardEnabled();
+
+        if (! $pin->isLive()) {
+            throw new DomainException('That ticket is no longer on the till.');
+        }
+
+        $order = $pin->customer_request_id === null ? null : $pin->request()->with('items')->first();
+
+        if ($order === null) {
+            throw new DomainException('Only a hamper order or sample hamper can be sent again from here.');
+        }
+
+        if (SharedTicket::query()->whereKey($pin->uuid)->exists()) {
+            throw new DomainException('That ticket is still on the till\'s pinned list, so it was not sent again.');
+        }
+
+        if ($this->sync(collect([$pin])) > 0) {
+            throw new DomainException('That ticket has just been sold at the till.');
+        }
+
+        // Worked out before the old record is closed: nothing to send, nothing changed.
+        $preview = $this->preview($order);
+
+        if ($preview['ticket'] === []) {
+            throw new DomainException('There is nothing on this order that can be sent to the till.');
+        }
+
+        $pin->update(['removed_at' => now(), 'removed_by' => $user->id]);
+
+        try {
+            return $this->send(['customer_request_id' => $order->id], $this->ticketName($order), $preview, $user);
+        } catch (Throwable $e) {
+            $pin->update(['removed_at' => null, 'removed_by' => null]);
+
+            throw $e;
+        }
+    }
+
+    /**
      * Hash of a pinned ticket's bytes: what a screen showed, so a later action
      * can tell whether the till has changed the ticket since.
      */

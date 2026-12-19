@@ -6,6 +6,7 @@ use App\Models\OrderItem;
 use App\Models\OrderSession;
 use App\Models\SalesDailySummary;
 use App\Models\User;
+use App\Repositories\SalesRepository;
 use App\Services\ChristmasSalesService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -26,6 +27,25 @@ class OrderChristmasSalesTest extends TestCase
         parent::setUp();
 
         $this->user = User::factory()->withRole('admin')->create();
+        $this->internalSales([]);
+    }
+
+    /**
+     * What the till says went to the Coffee and Kitchen departments. Those tickets
+     * live in the POS database, which the tests do not have.
+     *
+     * @param  array<int, array{0: string, 1: string, 2: string, 3: float}>  $rows  product, department, date, units
+     */
+    private function internalSales(array $rows): void
+    {
+        $this->partialMock(SalesRepository::class, function ($mock) use ($rows) {
+            $mock->shouldReceive('getInternalCustomerDailySales')->andReturnUsing(
+                fn (array $productIds, Carbon $start, Carbon $end) => collect($rows)
+                    ->filter(fn ($row) => in_array($row[0], $productIds, true) && Carbon::parse($row[2])->betweenIncluded($start, $end))
+                    ->map(fn ($row) => (object) ['product_id' => $row[0], 'customer_name' => $row[1], 'sale_date' => $row[2], 'total_units' => $row[3]])
+                    ->values()
+            );
+        });
     }
 
     protected function tearDown(): void
@@ -140,7 +160,35 @@ class OrderChristmasSalesTest extends TestCase
                 'P1' => ['2025' => [10.5, 0, 2], '2024' => [0, 3, 0]],
                 'P2' => ['2024' => [0, 0, 2]],
             ],
+            'internal' => ['coffee' => [], 'kitchen' => []],
         ]);
+    }
+
+    public function test_it_adds_what_went_to_the_coffee_and_kitchen_departments(): void
+    {
+        Carbon::setTestNow('2026-12-02');
+
+        $this->sale('P1', '2025-12-09', 4);
+        $this->internalSales([
+            ['P1', 'Coffee', '2025-12-08', 30],
+            ['P1', 'Coffee', '2025-12-14', 12.5],   // same week, another day
+            ['P1', 'Coffee', '2025-12-28', 8],      // last day of the last week
+            ['P1', 'Coffee', '2025-12-29', 100],    // outside
+            ['P1', 'Kitchen', '2024-12-17', 3],
+            ['P2', 'Kitchen', '2025-12-22', 6],     // went to the kitchen only, never sold
+            ['P9', 'Coffee', '2025-12-15', 9],      // not on this order
+        ]);
+
+        $order = $this->orderWith(['P1', 'P2']);
+
+        $this->actingAs($this->user)->getJson(route('orders.christmas-sales', $order))
+            ->assertOk()
+            ->assertJsonPath('products', ['P1' => ['2025' => [4, 0, 0]]])
+            ->assertExactJsonStructure(['years', 'window', 'products', 'internal' => ['coffee', 'kitchen']])
+            ->assertJsonPath('internal', [
+                'coffee' => ['P1' => ['2025' => [42.5, 0, 8]]],
+                'kitchen' => ['P1' => ['2024' => [0, 3, 0]], 'P2' => ['2025' => [0, 0, 6]]],
+            ]);
     }
 
     public function test_an_order_with_no_christmas_sales_returns_an_empty_product_map(): void

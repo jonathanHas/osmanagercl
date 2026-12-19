@@ -43,6 +43,18 @@ class TillPinController extends Controller
             : back()->with('error', 'A till has that ticket open, so it was not changed. Change it at the till instead.');
     }
 
+    /** A ticket that left the pinned list and was lost at the till: send a new one. */
+    public function resend(Request $request, TillPin $pin): RedirectResponse
+    {
+        try {
+            $new = $this->till->resend($pin, $request->user());
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', "Sent to the till again. Look for \"{$new->name}\" in the pinned tickets.");
+    }
+
     public function remove(Request $request, TillPin $pin): RedirectResponse
     {
         try {

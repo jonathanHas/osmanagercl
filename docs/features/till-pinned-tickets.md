@@ -49,6 +49,7 @@ Every push is a row in `till_pins` (`App\Models\TillPin`); its `uuid` is the `SH
 
 - **Update on till** appears when the order, or a till price, has changed since the ticket was sent. It rewrites the row in one statement keyed on the pin's id; if a till opened the ticket a moment before, nothing is written.
 - **Remove from till** deletes the row. If the row has already gone it only closes the record ("Stop following").
+- **Send to till again** shows on a hamper order or sample whose ticket is "Open at a till". uniCenta loses a pinned ticket that is opened on the screen where no user is picked: the row is deleted and never written back. `TillPinService::resend()` closes the lost ticket's record and sends a new ticket under a new id, at the till's prices of the moment. It is refused while the row is still on the till, and when the sale turns up in the check it makes first. If a till did still have the old ticket open there are then two tickets, and a sale of the old one is no longer looked for; the card says to check first.
 - **Sale**: `TillPinService::sync()` looks through receipts since the push for sale tickets (`TICKETTYPE` 0, so not refunds) with `osm.pin` on a line. It records the receipt, ticket number, tenders and total on the pin. One plain tender sets the order's payment: `cash` → Paid cash, `magcard` → Paid card. Split or other tenders are shown on the card and the order is left for staff; an order already marked paid is never changed. A sample hamper has no payment status.
 - **Collected**: a customer's hamper order whose ticket is sold is also moved to Collected (`ChristmasOrderService::setStage()`, logged against whoever sent the ticket), whatever it was paid with, so it closes without anyone pressing Collected. A sample hamper stays open to be sent again.
 - `sync()` runs when an order or sample page is opened and from `till:sync-pins` every five minutes (`routes/console.php`). It reads the till only, and only while a sent ticket is neither pinned nor sold.
@@ -160,7 +161,7 @@ A sample hamper is a customer request of type `hamper_sample` (`CustomerRequest:
 
 ## Code
 
-- `App\Services\Till\TillPinService`: `preview()`, `push()`, `refresh()`, `remove()`, `states()`, `sync()`, `card()` (the Till card's data), `orderStates()` (pills on lists).
+- `App\Services\Till\TillPinService`: `preview()`, `push()`, `refresh()`, `remove()`, `resend()`, `states()`, `sync()`, `card()` (the Till card's data), `orderStates()` (pills on lists).
 - `App\Services\Till\SharedTicketEncoder`, `TillTicketLine`, `TillTax`.
 - `App\Services\Till\TillTicketBuilder`, `TicketRow`; `TillBasketService`, `TillCatalogue`, `PinnedTicketList`; `SharedTicketDecoder`, `DecodedTicket`, `DecodedTicketLine`.
 - `App\Models\TillBasket`, `TillBasketLine`; migrations `2026_12_17_000002_create_till_baskets_tables`, `2026_12_17_000003_add_till_permissions`.
@@ -174,11 +175,11 @@ A sample hamper is a customer request of type `hamper_sample` (`CustomerRequest:
 - `tests/Unit/SharedTicketEncoderTest.php` (5): the fixture bytes, class descriptors written once, characters outside the basic plane.
 - `tests/Unit/SharedTicketDecoderTest.php` (5): the till-made fixtures against their dumps, the encoder read back, anything else refused.
 - `tests/Feature/Shop/TillBasketTest.php` (9): day numbers, what a barcode is, adding up and weighing, the ticket a basket becomes (read back with the decoder), update and take back, finding the sale, the switch, the pinned list with till-made tickets, the buttons by the till's rules.
-- `tests/Feature/Shop/TillPinTest.php` (16): what goes on the ticket (× hampers, € worth, tax rate, full price, deposit line, lines left off), the switch, one ticket per order, update and remove touching only our own row, a ticket open at a till, finding the sale (refund ignored, cash / card / split), sample hampers end to end and kept out of everything else, permissions.
+- `tests/Feature/Shop/TillPinTest.php` (18): what goes on the ticket (× hampers, € worth, tax rate, full price, deposit line, lines left off), the switch, one ticket per order, update and remove touching only our own row, a ticket open at a till, a lost ticket sent again (and not when it is still pinned, sold or switched off), finding the sale (refund ignored, cash / card / split), sample hampers end to end and kept out of everything else, permissions.
 
 ## Limitations
 
 - Not yet opened on a real till. See "Switching it on".
 - A sale is matched whole: a ticket split at the till, or with lines removed there, still counts as sold once any stamped line is paid.
-- A ticket deleted at the till looks the same as one that is open there ("Open at a till") until someone presses Stop following. Its sale stops being looked for 45 days after it was sent (`TillPinService::SYNC_DAYS`).
+- A ticket deleted at the till looks the same as one that is open there ("Open at a till") until someone presses Stop following or Send to till again. Baskets from the Till section have no Send again yet. Its sale stops being looked for 45 days after it was sent (`TillPinService::SYNC_DAYS`).
 - Weights are the ordered weights; the real weight is corrected at the till.

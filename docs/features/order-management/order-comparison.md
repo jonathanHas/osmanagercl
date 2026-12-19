@@ -118,6 +118,15 @@ it in December keeps it and everyone else never sees it.
   `sales_daily_summary` (one indexed query per week, six in all). Payload: `years` oldest first,
   each with its week labels, and `products` as `{product_id: {year: [units per week]}}`; products
   with no sales in either year are omitted.
+- **Coffee and Kitchen**: `sales_daily_summary` holds till sales to customers only; tickets on the
+  Coffee and Kitchen customers are left out of it on import. The order endpoint therefore adds
+  `internal: {coffee: {...}, kitchen: {...}}` in the same shape as `products`, read from the till's
+  ticket lines by `SalesRepository::getInternalCustomerDailySales()` (one query per year) and
+  bucketed into the same weeks by `ChristmasSalesService::internalFor()`. On the review chart each
+  becomes a `Christmas <year> · to coffee` / `· to kitchen` line in the department's own colour
+  (purple, dashed orange), matching the recent weeks; the totals line reads
+  `🎄 2024: 352 + ☕ 78 + 🍳 1 · 2025: 540 + ☕ 195`. The comparison sparklines show the totals text
+  only. The F&V endpoint does not send `internal`.
 - "Last two Christmases" means the two whose window has already closed: on 2 December 2026 that is
   2024 and 2025; from 27 December 2026 it is 2025 and 2026.
 - The window and year count are constants on the service. This is read-only context and separate
