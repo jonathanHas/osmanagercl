@@ -928,6 +928,8 @@ textarea.shop-input { min-height: 112px; padding: 14px 20px; border-radius: var(
 @media (min-width: 1000px) {
   .shop .shop-xmas { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
   .shop .shop-xmas__order { position: sticky; top: calc(var(--shop-topbar-h) + var(--shop-space-4)); max-height: calc(100dvh - var(--shop-topbar-h) - 140px); overflow-y: auto; }
+  /* The card is a flex column: its list must keep its height, or it is squeezed and cut off instead of the card scrolling. */
+  .shop .shop-xmas__order > * { flex-shrink: 0; }
 }
 /* Printing the totals and a packing sheet (main carries .shop-print): paper
    gets the lists only, in black on white, with the tick boxes empty to fill in. */
