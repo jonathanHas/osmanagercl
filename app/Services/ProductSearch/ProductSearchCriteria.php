@@ -29,6 +29,8 @@ final readonly class ProductSearchCriteria
         int $perPage = 20,
         /** Add `on_till` (shown as a till button) to each result; one extra POS query. */
         public bool $withTill = false,
+        /** Add `incoming` (quantities on un-received delivery dockets) to each result; one extra query. */
+        public bool $withIncoming = false,
     ) {
         $this->q = trim((string) $q);
         $this->page = max(1, $page);

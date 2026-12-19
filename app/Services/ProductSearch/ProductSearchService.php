@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\ProductsCat;
 use App\Models\Stocking;
 use App\Models\SupplierImageCache;
+use App\Services\IncomingStockService;
 use App\Services\SupplierService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -55,6 +56,7 @@ class ProductSearchService
     public function __construct(
         private SupplierService $supplierService,
         private ProductSearchVocabulary $vocabulary,
+        private IncomingStockService $incomingStock,
     ) {}
 
     /**
@@ -389,6 +391,10 @@ class ProductSearchService
             ? ProductsCat::whereIn('PRODUCT', array_map(fn (Product $p) => $p->ID, $products))->pluck('PRODUCT')->flip()
             : null;
 
+        $incoming = $criteria->withIncoming
+            ? $this->incomingStock->forProducts(array_map(fn (Product $p) => $p->ID, $products))
+            : null;
+
         $items = [];
         foreach ($products as $product) {
             $link = $product->supplierLink;
@@ -418,6 +424,8 @@ class ProductSearchService
                 'is_service' => (bool) $product->ISSERVICE,
                 // Shown as a button on the till (PRODUCTS_CAT); null unless asked for with with_till=1.
                 'on_till' => $onTill?->has($product->ID),
+                // On delivery dockets not yet received; null unless asked for with with_incoming=1, or when nothing is due.
+                'incoming' => $incoming[$product->ID] ?? null,
                 'has_image' => (bool) $product->has_image,
                 'image_url' => $this->imageUrl($product, $imageCache),
                 'supplier' => $supplier ? [

@@ -112,6 +112,7 @@ Ekoplaza `/small/` CDN image, which is larger than 40 px but not full resolution
 | `q` | string ≤100 | `""` (browse listing ordered by name) |
 | `stocked` | `0/1/true/false` | `1` |
 | `with_till` | `0/1/true/false` | `0`; when on, each item's `on_till` is true/false (is a till button, `PRODUCTS_CAT`) instead of `null`; one extra POS query |
+| `with_incoming` | `0/1/true/false` | `0`; when on, each item's `incoming` holds what is on delivery dockets not yet received (see below), or `null` when nothing is due; one extra query on the app database |
 | `supplier_id`, `category_id` | string | — |
 | `exclude` | comma-separated product IDs (≤200) | — |
 | `page` | int ≥1 | 1 |
@@ -129,7 +130,7 @@ Response (this shape is canonical; do not add per-page variants):
       "price_sell": 5.08, "price_with_vat": 6.25, "vat_rate": 0.23, "vat_label": "23.0%",
       "vat_badge_class": "bg-red-100 text-red-800 dark:bg-red-800 dark:text-red-100",
       "stock_units": 7, "stock_location": null, "has_stock_record": true,
-      "is_stocked": true, "is_service": false, "on_till": null, "has_image": false,
+      "is_stocked": true, "is_service": false, "on_till": null, "incoming": null, "has_image": false,
       "image_url": "https://cdn.ekoplaza.nl/ekoplaza/producten/small/8721325594341.jpg",
       "supplier": { "id": "5", "name": "Udea", "code": "6001397", "website_url": "https://www.udea.nl/search/?qry=6001397" },
       "case_units": 6,
@@ -271,3 +272,37 @@ an order, a delivery — shows the same picture the staff member saw when they p
 the product, without a second implementation of the rules. It never selects
 `PRODUCTS.IMAGE` (a mediumblob); presence is a computed `has_image` column shared
 with the search query.
+
+## Incoming stock (`with_incoming=1`)
+
+Used by Shop > Find product (`/shop/find`) to show a `+24 due in` pill and an
+**Incoming** fact beside the till stock. `IncomingStockService::forProducts()`
+fills it for the page of results:
+
+```json
+"incoming": {
+  "units": 18,
+  "dockets": [
+    { "id": 181, "delivery_number": "DEL-…", "delivery_date": "2026-12-15", "supplier": "Udea", "units": 12 },
+    { "id": 183, "delivery_number": "DEL-…", "delivery_date": "2026-12-18", "supplier": "Udea", "units": 6 }
+  ]
+}
+```
+
+- **Which dockets count**: any supplier's docket on `/deliveries` with status
+  `draft` or `receiving` and a docket date within the last
+  `config('deliveries.incoming_window_days')` days (10; `.env`
+  `DELIVERIES_INCOMING_WINDOW_DAYS`). Receiving's Complete sets the docket
+  `completed`, which takes it off. The window is there because a docket that is
+  never completed through Receiving stays `draft` for ever.
+- **Quantity**: per line, what the supplier says it sent
+  (`invoice_delivered_quantity`, or `total_weight` on a weighed line) less
+  anything already received. The same figure `ReceivingService` sends to
+  Receiving, so a line the supplier was out of counts as nothing. It is not the
+  ordered quantity that order generation's "Include in Orders" uses.
+- **Limits**: till stock only changes when Receiving presses Complete, so a
+  delivery being scanned still shows in full as incoming. A docket received in
+  a scan session it was never sent to shows for up to the window. Lines with no
+  matched product cannot show. Dynamis lines are counted in boxes, not till
+  units.
+

@@ -119,6 +119,7 @@ export default () => {
                 stocked: this.stocked ? 1 : 0,
                 page: this.page,
                 per_page: PER_PAGE,
+                with_incoming: 1,
             });
 
             try {
@@ -222,6 +223,39 @@ export default () => {
 
         stockTone(p) {
             return this.units(p) > 0 ? 'shop-pill--ok' : 'shop-pill--bad';
+        },
+
+        /**
+         * Units on delivery dockets that Receiving has not completed yet. Whole
+         * units, like stock; a weighed line of 2.5 kg still reads as 2.
+         */
+        incomingUnits(p) {
+            return Math.floor(Number(p?.incoming?.units ?? 0));
+        },
+
+        incomingLabel(p) {
+            return `+${this.incomingUnits(p)} due in`;
+        },
+
+        /** "24 units · docket 18 Dec", or "24 units · 2 dockets, latest 18 Dec". */
+        incomingDetail(p) {
+            const dockets = p?.incoming?.dockets ?? [];
+            const dates = dockets.map((d) => d.delivery_date).filter(Boolean).sort();
+            const latest = dates.length ? this.shortDate(dates[dates.length - 1]) : null;
+            const n = this.incomingUnits(p);
+            const qty = `${n} ${n === 1 ? 'unit' : 'units'}`;
+
+            if (dockets.length > 1) {
+                return `${qty} · ${dockets.length} dockets` + (latest ? `, latest ${latest}` : '');
+            }
+
+            return latest ? `${qty} · docket ${latest}` : qty;
+        },
+
+        shortDate(iso) {
+            const [y, m, d] = iso.split('-').map(Number);
+
+            return new Date(y, m - 1, d).toLocaleDateString('en-IE', { day: 'numeric', month: 'short' });
         },
 
         rowMeta(p) {

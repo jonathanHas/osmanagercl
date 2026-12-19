@@ -45,6 +45,7 @@
                     </span>
                     <div class="shop-inline">
                         <span class="shop-pill" :class="selected && stockTone(selected)" x-text="selected && stockLabel(selected)"></span>
+                        <span class="shop-pill shop-pill--sage" x-show="selected && incomingUnits(selected) > 0" x-cloak x-text="selected && incomingLabel(selected)"></span>
                         <span class="shop-pill shop-pill--muted" x-show="selected && ! selected.is_stocked" x-cloak>Not in our range</span>
                     </div>
                 </div>
@@ -54,6 +55,10 @@
                 <div class="shop-fact">
                     <span class="shop-label">Stock</span>
                     <span class="shop-fact__value" x-text="selected ? units(selected) + ' units' : ''"></span>
+                </div>
+                <div class="shop-fact" x-show="selected && incomingUnits(selected) > 0" x-cloak>
+                    <span class="shop-label">Incoming</span>
+                    <span class="shop-fact__value" x-text="selected && incomingDetail(selected)"></span>
                 </div>
                 <div class="shop-fact">
                     <span class="shop-label">Category</span>
@@ -82,7 +87,7 @@
 
             <div class="shop-list">
                 <template x-for="p in results" :key="p.id">
-                    <button class="shop-row" type="button" :class="{ 'is-off': units(p) === 0 }" @click="select(p)">
+                    <button class="shop-row" type="button" :class="{ 'is-off': units(p) === 0 && incomingUnits(p) === 0 }" @click="select(p)">
                         <x-shop.product-thumb x-on:mouseenter="peekAt(p, $el)" x-on:mouseleave="unpeek()" />
                         <div class="shop-row__main">
                             <span class="shop-row__title" x-text="p.name"></span>
@@ -91,6 +96,7 @@
                         <div class="shop-row__aside">
                             <span class="shop-row__qty" x-text="price(p)"></span>
                             <span class="shop-pill" :class="stockTone(p)" x-text="stockLabel(p)"></span>
+                            <span class="shop-pill shop-pill--sage" x-show="incomingUnits(p) > 0" x-text="incomingLabel(p)"></span>
                         </div>
                         <x-shop.icon name="chevron-right" class="shop-row__chev" />
                     </button>

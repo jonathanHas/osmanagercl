@@ -133,6 +133,15 @@ Column collations on the POS: `deliveriesScanItems.barcode` and `PRODUCTS.CODE` 
    The Planner never edits application code.
 9. Every response ends with `mpg123 /home/jon/Music/notification.mp3`.
 
+## Incoming stock on Find product
+
+Shop > Find product shows what is on dockets not yet received (`+24 due in`).
+A docket counts while it is `draft` or `receiving` and its docket date is in
+the last 10 days (`config/deliveries.php`). `IncomingStockService` is the one
+reader; rule, quantity and limits are in
+[Product Search](../features/product-search.md#incoming-stock-with_incoming1).
+Anything that changes what `draft` / `completed` mean changes this too.
+
 ## Invoices to accounts
 
 Dynamis and Independent send one PDF that is both the delivery docket and the accounts invoice. When such a docket is imported from its invoice PDF, `DeliveryInvoiceHandoffService::handoff()` puts each PDF into Invoice Bulk Upload as if it had been uploaded there (since 2026-12-16). Nothing about the invoice is taken from the docket's own parse; the accounts parsers (`scripts/invoice-parser/parsers/dynamis.py`, `independent.py`) read the PDF again.
