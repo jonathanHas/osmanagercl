@@ -283,14 +283,22 @@ fills it for the page of results:
 "incoming": {
   "units": 18,
   "dockets": [
-    { "id": 181, "delivery_number": "DEL-…", "delivery_date": "2026-12-15", "supplier": "Udea", "units": 12 },
-    { "id": 183, "delivery_number": "DEL-…", "delivery_date": "2026-12-18", "supplier": "Udea", "units": 6 }
+    { "id": 181, "delivery_number": "DEL-…", "delivery_date": "2026-12-15", "expected_date": "2026-12-21", "supplier": "Udea", "units": 12 },
+    { "id": 183, "delivery_number": "DEL-…", "delivery_date": "2026-12-18", "expected_date": null, "supplier": "Udea", "units": 6 }
   ]
 }
 ```
 
+- **Arrival day** (`deliveries.expected_date`, 2026-12-19): the day the goods
+  are due in the shop, typed as **Arriving on** on the PDF and CSV upload forms
+  and editable on the docket page (`POST /deliveries/{delivery}/expected-date`).
+  The upload form fills in next Monday for Udea (suppliers in
+  `suppliers.external_links.udea.supplier_ids`) until the user types a date;
+  other suppliers start empty. `delivery_date` stays the docket's own date.
+  Find product quotes the earliest arrival day (`+24 due Mon, 21 Dec`), and
+  falls back to the docket date when no docket has one.
 - **Which dockets count**: any supplier's docket on `/deliveries` with status
-  `draft` or `receiving` and a docket date within the last
+  `draft` or `receiving` and an arrival day (else docket date) within the last
   `config('deliveries.incoming_window_days')` days (10; `.env`
   `DELIVERIES_INCOMING_WINDOW_DAYS`). Receiving's Complete sets the docket
   `completed`, which takes it off. The window is there because a docket that is

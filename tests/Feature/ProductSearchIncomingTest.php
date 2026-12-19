@@ -150,4 +150,38 @@ class ProductSearchIncomingTest extends TestCase
 
         $this->assertEquals(4.5, $this->incoming()['units']);
     }
+
+    public function test_arrival_day_is_returned_and_sets_the_window(): void
+    {
+        // Docket dated 20 days ago, lorry due the day after tomorrow: still incoming.
+        $late = $this->docket('2026-11-29');
+        $late->update(['expected_date' => '2026-12-21']);
+
+        $incoming = $this->incoming();
+
+        $this->assertEquals(12, $incoming['units']);
+        $this->assertSame('2026-12-21', $incoming['dockets'][0]['expected_date']);
+
+        // Recent docket date, but it was due 11 days ago: dropped.
+        $late->update(['delivery_date' => '2026-12-18', 'expected_date' => '2026-12-08']);
+
+        $this->assertNull($this->incoming());
+    }
+
+    public function test_arrival_day_can_be_set_and_cleared_on_a_docket(): void
+    {
+        $docket = $this->docket('2026-12-18');
+        $user = User::factory()->withRole('admin')->create();
+
+        $this->actingAs($user)->post(route('deliveries.expected-date', $docket), ['expected_date' => '2026-12-21'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('2026-12-21', $docket->fresh()->expected_date->toDateString());
+
+        $this->actingAs($user)->post(route('deliveries.expected-date', $docket), ['expected_date' => ''])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertNull($docket->fresh()->expected_date);
+
+        $this->actingAs($user)->post(route('deliveries.expected-date', $docket), ['expected_date' => 'monday-ish'])
+            ->assertSessionHasErrors('expected_date');
+    }
 }

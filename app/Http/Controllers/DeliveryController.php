@@ -123,6 +123,7 @@ class DeliveryController extends Controller
         $request->validate([
             'supplier_id' => 'required|exists:App\Models\Supplier,SupplierID',
             'delivery_date' => 'required|date',
+            'expected_date' => 'nullable|date',
             'csv_file' => 'required|file|mimes:csv,txt|max:10240',
         ]);
 
@@ -159,6 +160,7 @@ class DeliveryController extends Controller
                 $request->supplier_id,
                 $request->delivery_date
             );
+            $delivery->update(['expected_date' => $request->input('expected_date')]);
 
             // Save the CSV document before deleting temp file
             $this->saveDeliveryDocument(
@@ -426,6 +428,7 @@ class DeliveryController extends Controller
         $request->validate([
             'supplier_id' => 'required|exists:App\Models\Supplier,SupplierID',
             'delivery_date' => 'required|date',
+            'expected_date' => 'nullable|date',
         ]);
 
         $storedPaths = [];
@@ -521,6 +524,7 @@ class DeliveryController extends Controller
                 $filenameForRecord,
                 $totals
             );
+            $delivery->update(['expected_date' => $request->input('expected_date')]);
 
             // Store barrel items if present (Udea deliveries)
             $barrels = $result['data']['barrels'] ?? ['items' => [], 'total' => 0];
@@ -1146,6 +1150,23 @@ class DeliveryController extends Controller
             : 'Delivery removed from order stock calculations.';
 
         return back()->with('success', $message);
+    }
+
+    /**
+     * Set or clear the day the goods are due in the shop (shown as incoming
+     * stock on Shop > Find product).
+     */
+    public function updateExpectedDate(Request $request, Delivery $delivery): RedirectResponse
+    {
+        $validated = $request->validate([
+            'expected_date' => 'nullable|date',
+        ]);
+
+        $delivery->update(['expected_date' => $validated['expected_date'] ?? null]);
+
+        return back()->with('success', $delivery->expected_date
+            ? 'Arrival day set to '.$delivery->expected_date->format('l j F').'.'
+            : 'Arrival day cleared.');
     }
 
     /**

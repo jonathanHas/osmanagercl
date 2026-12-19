@@ -233,23 +233,56 @@ export default () => {
             return Math.floor(Number(p?.incoming?.units ?? 0));
         },
 
-        incomingLabel(p) {
-            return `+${this.incomingUnits(p)} due in`;
+        /**
+         * The day to quote: the earliest arrival day typed on a docket (Udea's
+         * docket date is days before the lorry), or null when none has one.
+         */
+        incomingDue(p) {
+            const dates = (p?.incoming?.dockets ?? []).map((d) => d.expected_date).filter(Boolean).sort();
+
+            return dates.length ? dates[0] : null;
         },
 
-        /** "24 units · docket 18 Dec", or "24 units · 2 dockets, latest 18 Dec". */
+        incomingLabel(p) {
+            const due = this.incomingDue(p);
+
+            return `+${this.incomingUnits(p)} due ` + (due ? this.dueDay(due) : 'in');
+        },
+
+        /** "24 units · due Mon 21 Dec", or without an arrival day "24 units · docket 18 Dec". */
         incomingDetail(p) {
             const dockets = p?.incoming?.dockets ?? [];
-            const dates = dockets.map((d) => d.delivery_date).filter(Boolean).sort();
-            const latest = dates.length ? this.shortDate(dates[dates.length - 1]) : null;
             const n = this.incomingUnits(p);
             const qty = `${n} ${n === 1 ? 'unit' : 'units'}`;
+            const due = this.incomingDue(p);
+            const count = dockets.length > 1 ? ` · ${dockets.length} dockets` : '';
+
+            if (due) {
+                return `${qty} · due ${this.dueDay(due)}${count}`;
+            }
+
+            const dates = dockets.map((d) => d.delivery_date).filter(Boolean).sort();
+            const latest = dates.length ? this.shortDate(dates[dates.length - 1]) : null;
 
             if (dockets.length > 1) {
-                return `${qty} · ${dockets.length} dockets` + (latest ? `, latest ${latest}` : '');
+                return qty + count + (latest ? `, latest ${latest}` : '');
             }
 
             return latest ? `${qty} · docket ${latest}` : qty;
+        },
+
+        /** "today", "tomorrow" or "Mon 21 Dec". */
+        dueDay(iso) {
+            const [y, m, d] = iso.split('-').map(Number);
+            const day = new Date(y, m - 1, d);
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const diff = Math.round((day - today) / 86400000);
+
+            if (diff === 0) return 'today';
+            if (diff === 1) return 'tomorrow';
+
+            return day.toLocaleDateString('en-IE', { weekday: 'short', day: 'numeric', month: 'short' });
         },
 
         shortDate(iso) {

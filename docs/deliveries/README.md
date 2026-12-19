@@ -136,8 +136,9 @@ Column collations on the POS: `deliveriesScanItems.barcode` and `PRODUCTS.CODE` 
 ## Incoming stock on Find product
 
 Shop > Find product shows what is on dockets not yet received (`+24 due in`).
-A docket counts while it is `draft` or `receiving` and its docket date is in
-the last 10 days (`config/deliveries.php`). `IncomingStockService` is the one
+A docket counts while it is `draft` or `receiving` and its arrival day
+(**Arriving on** at upload, `deliveries.expected_date`; next Monday by default
+for Udea; else the docket date) is in the last 10 days (`config/deliveries.php`). `IncomingStockService` is the one
 reader; rule, quantity and limits are in
 [Product Search](../features/product-search.md#incoming-stock-with_incoming1).
 Anything that changes what `draft` / `completed` mean changes this too.

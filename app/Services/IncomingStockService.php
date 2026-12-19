@@ -9,10 +9,10 @@ use App\Models\DeliveryItem;
  * Stock that is on its way: quantities on delivery dockets (/deliveries) that
  * Receiving has not completed yet.
  *
- * A docket counts while it is `draft` or `receiving` and its docket date is
- * inside the window (`deliveries.incoming_window_days`). The window is what
- * drops dockets nobody completes through Receiving: those stay `draft` for
- * ever. Read-only; see docs/deliveries/README.md.
+ * A docket counts while it is `draft` or `receiving` and its arrival day
+ * (`expected_date`, typed at upload; else the docket date) is inside the
+ * window (`deliveries.incoming_window_days`). The window is what drops dockets
+ * nobody completes through Receiving: those stay `draft` for ever. Read-only; see docs/deliveries/README.md.
  */
 class IncomingStockService
 {
@@ -21,7 +21,7 @@ class IncomingStockService
      * Products with nothing incoming are left out.
      *
      * @param  array<int, string>  $productIds
-     * @return array<string, array{units: float, dockets: array<int, array{id: int, delivery_number: ?string, delivery_date: ?string, supplier: ?string, units: float}>}>
+     * @return array<string, array{units: float, dockets: array<int, array{id: int, delivery_number: ?string, delivery_date: ?string, expected_date: ?string, supplier: ?string, units: float}>}>
      */
     public function forProducts(array $productIds): array
     {
@@ -32,8 +32,8 @@ class IncomingStockService
         }
 
         $deliveries = Delivery::active()
-            ->whereDate('delivery_date', '>=', now()->subDays($this->windowDays())->toDateString())
-            ->orderBy('delivery_date')
+            ->whereRaw('DATE(COALESCE(expected_date, delivery_date)) >= ?', [now()->subDays($this->windowDays())->toDateString()])
+            ->orderByRaw('COALESCE(expected_date, delivery_date)')
             ->orderBy('id')
             ->with([
                 'supplier',
@@ -60,6 +60,7 @@ class IncomingStockService
                     'id' => $delivery->id,
                     'delivery_number' => $delivery->delivery_number,
                     'delivery_date' => $delivery->delivery_date?->toDateString(),
+                    'expected_date' => $delivery->expected_date?->toDateString(),
                     'supplier' => $delivery->supplier?->Supplier,
                     'units' => round($units, 3),
                 ];

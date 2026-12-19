@@ -25,8 +25,17 @@
                 </div>
                 <h2 class="text-lg sm:text-2xl font-bold text-gray-900 dark:text-gray-100">Delivery {{ $delivery->delivery_number }}</h2>
                 <p class="hidden sm:block text-sm text-gray-600 dark:text-gray-400 mt-1">
-                    Delivered on {{ $delivery->delivery_date->format('l, d/m/Y') }}
+                    Docket dated {{ $delivery->delivery_date->format('l, d/m/Y') }}
                 </p>
+                @if($delivery->status !== 'cancelled')
+                    <form method="POST" action="{{ route('deliveries.expected-date', $delivery) }}" class="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                        @csrf
+                        <label for="expected_date">{{ $delivery->status === 'completed' ? 'Was due' : 'Arriving on' }}</label>
+                        <input type="date" name="expected_date" id="expected_date" value="{{ $delivery->expected_date?->toDateString() }}"
+                               class="rounded-md border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 text-sm py-1 focus:border-indigo-500 focus:ring-indigo-500">
+                        <button type="submit" class="px-2 py-1 rounded-md border border-gray-300 dark:border-gray-600 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">Save</button>
+                    </form>
+                @endif
             </div>
             @php
                 $deliveryActions = [

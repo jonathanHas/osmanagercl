@@ -729,6 +729,7 @@ Route::middleware('auth')->group(function () {
         Route::patch('/deliveries/{delivery}/items/{item}/price', [DeliveryController::class, 'updateItemPrice'])->name('deliveries.update-item-price');
         Route::patch('/deliveries/{delivery}/items/{item}/barcode', [DeliveryController::class, 'updateItemBarcode'])->name('deliveries.update-item-barcode');
         Route::post('/deliveries/{delivery}/toggle-order-stock', [DeliveryController::class, 'toggleOrderStock'])->name('deliveries.toggle-order-stock');
+        Route::post('/deliveries/{delivery}/expected-date', [DeliveryController::class, 'updateExpectedDate'])->name('deliveries.expected-date');
         Route::post('/deliveries/{delivery}/update-costs', [DeliveryController::class, 'updateCosts'])->name('deliveries.update-costs');
         Route::post('/deliveries/{delivery}/sync-legacy', [DeliveryController::class, 'syncToLegacy'])->name('deliveries.sync-legacy');
         Route::get('/deliveries/{delivery}/lookup-supplier-code/{code}', [DeliveryController::class, 'lookupSupplierCode'])->name('deliveries.lookup-supplier-code');

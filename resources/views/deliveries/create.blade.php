@@ -120,12 +120,26 @@
                             <!-- Delivery Date -->
                             <div class="mb-6">
                                 <label for="pdf_delivery_date" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                                    Delivery Date
+                                    Docket Date
                                 </label>
                                 <input type="date" name="delivery_date" id="pdf_delivery_date"
                                        value="{{ old('delivery_date', date('Y-m-d')) }}" required
                                        class="w-full rounded-md border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 focus:border-indigo-500 focus:ring-indigo-500">
                                 @error('delivery_date')
+                                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            <!-- Arriving on -->
+                            <div class="mb-6">
+                                <label for="pdf_expected_date" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                                    Arriving on <span class="font-normal text-gray-500 dark:text-gray-400">(optional)</span>
+                                </label>
+                                <input type="date" name="expected_date" id="pdf_expected_date"
+                                       value="{{ old('expected_date') }}" data-expected-for="pdf_supplier_id"
+                                       class="w-full rounded-md border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 focus:border-indigo-500 focus:ring-indigo-500">
+                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">The day the goods are due in the shop. Shown on Shop &gt; Find product as incoming stock. Udea defaults to next Monday.</p>
+                                @error('expected_date')
                                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                                 @enderror
                             </div>
@@ -309,12 +323,26 @@
                             <!-- Delivery Date -->
                             <div class="mb-6">
                                 <label for="delivery_date" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                                    Delivery Date
+                                    Docket Date
                                 </label>
                                 <input type="date" name="delivery_date" id="delivery_date"
                                        value="{{ old('delivery_date', date('Y-m-d')) }}" required
                                        class="w-full rounded-md border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 focus:border-indigo-500 focus:ring-indigo-500">
                                 @error('delivery_date')
+                                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            <!-- Arriving on -->
+                            <div class="mb-6">
+                                <label for="expected_date" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                                    Arriving on <span class="font-normal text-gray-500 dark:text-gray-400">(optional)</span>
+                                </label>
+                                <input type="date" name="expected_date" id="expected_date"
+                                       value="{{ old('expected_date') }}" data-expected-for="supplier_id"
+                                       class="w-full rounded-md border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 focus:border-indigo-500 focus:ring-indigo-500">
+                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">The day the goods are due in the shop. Shown on Shop &gt; Find product as incoming stock. Udea defaults to next Monday.</p>
+                                @error('expected_date')
                                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                                 @enderror
                             </div>
@@ -396,6 +424,29 @@
 
     @push('scripts')
     <script>
+        // "Arriving on" defaults to next Monday for Udea and stays empty for other
+        // suppliers; once the user types a date it is left alone.
+        (function () {
+            const udeaIds = @json(array_map('strval', config('suppliers.external_links.udea.supplier_ids', [])));
+            const nextMonday = () => {
+                const d = new Date();
+                d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));
+                return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+            };
+            document.querySelectorAll('input[data-expected-for]').forEach((input) => {
+                const select = document.getElementById(input.dataset.expectedFor);
+                let typed = input.value !== '';
+                input.addEventListener('input', () => { typed = true; });
+                const apply = () => {
+                    if (! typed) {
+                        input.value = udeaIds.includes(String(select.value)) ? nextMonday() : '';
+                    }
+                };
+                select.addEventListener('change', apply);
+                apply();
+            });
+        })();
+
         // CSV file handling
         function handleFileSelect(event) {
             const file = event.target.files[0];
@@ -485,6 +536,7 @@
                 if (data.success && data.supplier_id) {
                     // Auto-select the detected supplier
                     supplierSelect.value = data.supplier_id;
+                    supplierSelect.dispatchEvent(new Event('change'));
                     messageSpan.innerHTML = `<span class="text-green-600"><svg class="inline w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path></svg> Detected: <strong>${data.detected_name}</strong></span>`;
                 } else if (data.success && data.detected_name) {
                     // Detected but couldn't map to a supplier

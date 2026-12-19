@@ -15,6 +15,7 @@ class Delivery extends Model
         'delivery_number',
         'supplier_id',
         'delivery_date',
+        'expected_date',
         'status',
         'scan_session_id',
         'received_at',
@@ -37,6 +38,7 @@ class Delivery extends Model
 
     protected $casts = [
         'delivery_date' => 'date',
+        'expected_date' => 'date',
         'total_expected' => 'decimal:2',
         'total_received' => 'decimal:2',
         'import_data' => 'array',
