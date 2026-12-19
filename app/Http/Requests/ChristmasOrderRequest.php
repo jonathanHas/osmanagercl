@@ -16,7 +16,7 @@ use Illuminate\Validation\Validator;
  */
 class ChristmasOrderRequest extends FormRequest
 {
-    private const ITEM_KEYS = ['id', 'product_code', 'product_name', 'description', 'quantity', 'unit', 'section', 'notes'];
+    private const ITEM_KEYS = ['id', 'product_code', 'product_name', 'description', 'quantity', 'unit', 'unit_price', 'section', 'notes'];
 
     public function authorize(): bool
     {
@@ -50,6 +50,8 @@ class ChristmasOrderRequest extends FormRequest
             'items.*.description' => ['required_without:items.*.product_code', 'nullable', 'string', 'max:255'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:9999'],
             'items.*.unit' => ['required', Rule::in(CustomerRequestItem::CHRISTMAS_UNITS)],
+            // What one of a typed line comes to; only a hamper keeps it, and only for a line with no till product.
+            'items.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:9999'],
             // Not `hamper`: that line is the service's own.
             'items.*.section' => ['nullable', Rule::in([
                 CustomerRequestItem::SECTION_VEG,
@@ -82,6 +84,8 @@ class ChristmasOrderRequest extends FormRequest
             'items.*.quantity.max' => 'Line :position has a quantity that is too large.',
             'items.*.unit.required' => 'Line :position needs a unit.',
             'items.*.unit.in' => 'Line :position has an invalid unit.',
+            'items.*.unit_price.numeric' => 'Line :position has a price that is not an amount in euro.',
+            'items.*.unit_price.max' => 'Line :position has a price that is too large.',
             'items.*.id.exists' => 'Line :position no longer exists. Reload the page and try again.',
         ];
     }
@@ -118,6 +122,14 @@ class ChristmasOrderRequest extends FormRequest
                     ->map(fn (array $item) => isset($item['quantity']) && is_string($item['quantity'])
                         ? ['quantity' => str_replace(',', '.', trim($item['quantity']))] + $item
                         : $item)
+                    ->map(function (array $item) {
+                        if (is_string($item['unit_price'] ?? null)) {
+                            $price = str_replace(['€', ','], ['', '.'], trim($item['unit_price']));
+                            $item['unit_price'] = $price === '' ? null : $price;
+                        }
+
+                        return $item;
+                    })
                     ->values()
                     ->all(),
             ]);
@@ -182,7 +194,8 @@ class ChristmasOrderRequest extends FormRequest
     public function itemsPayload(): array
     {
         return array_values(array_map(
-            fn (array $item) => $item + ['section' => null],
+            // A price is only ever kept by a hamper (see ChristmasOrderService::hamperLines()).
+            fn (array $item) => Arr::except($item, $this->isHamper() ? [] : ['unit_price']) + ['section' => null],
             $this->validated()['items'] ?? []
         ));
     }

@@ -19,6 +19,7 @@ final class TicketRow
      * @param  string  $label  what the row is called where it came from, for the "left off" list
      * @param  ?string  $productCode  PRODUCTS.CODE; null for a line that names no till product
      * @param  int  $times  the quantity is per hamper: how many hampers
+     * @param  ?float  $price  with no product: what one comes to, typed by staff; the row goes on as the till's own typed-in line
      * @param  ?string  $placeholder  with no product: put a €0 line of this name on the ticket instead of leaving the row off
      */
     public function __construct(
@@ -28,5 +29,6 @@ final class TicketRow
         public readonly string $unit = self::UNIT_COUNT,
         public readonly int $times = 1,
         public readonly ?string $placeholder = null,
+        public readonly ?float $price = null,
     ) {}
 }

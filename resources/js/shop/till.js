@@ -63,11 +63,6 @@ export default () => mix(productImages(), productTypeahead(), {
         return this.basket?.state ?? 'building';
     },
 
-    /** Baskets still in play: a sold one is finished, so it leaves the strip and stays in the list below. */
-    get live() {
-        return this.today.filter((b) => b.state !== 'sold');
-    },
-
     get sent() {
         return this.state !== 'building';
     },
@@ -262,6 +257,12 @@ export default () => mix(productImages(), productTypeahead(), {
             state_label: basket.state_label,
             lines: basket.count,
         };
+
+        if (basket.state === 'sold') {
+            this.today = this.today.filter((b) => b.id !== basket.id);
+
+            return;
+        }
 
         if (! was && ! row.lines) {
             return;

@@ -175,6 +175,46 @@ class ChristmasOrdersTest extends TestCase
             ->assertSee('Left to fill');
     }
 
+    public function test_a_typed_hamper_line_keeps_the_price_staff_gave_it(): void
+    {
+        $staff = $this->staff();
+
+        $this->actingAs($staff)
+            ->post(route('customer-requests.christmas.store'), $this->hamperPayload(['hamper_count' => '1', 'items' => [
+                // A price posted with a product is ignored: the till's is used.
+                ['product_code' => '5000000000055', 'product_name' => 'Oat drink', 'quantity' => '1', 'unit' => 'unit', 'unit_price' => '0.01', 'section' => 'other'],
+                ['description' => 'Wicker basket', 'quantity' => '2', 'unit' => 'unit', 'unit_price' => '4,50', 'section' => 'other'],
+                ['description' => 'Ribbon', 'quantity' => '1', 'unit' => 'unit', 'unit_price' => '', 'section' => 'other'],
+            ]]))
+            ->assertSessionHasNoErrors();
+
+        $order = CustomerRequest::christmas()->with('items')->sole();
+
+        $this->assertSame('2.46', $order->items->firstWhere('product_code', '5000000000055')->unit_price);
+        $this->assertSame('4.50', $order->items->firstWhere('description', 'Wicker basket')->unit_price);
+        $this->assertNull($order->items->firstWhere('description', 'Ribbon')->unit_price);
+        $this->assertSame(11.46, $order->hamperContentsValue());
+
+        // A copy of the hamper keeps it.
+        $copy = app(ChristmasOrderService::class)->copyHamper($order, $staff);
+        $this->assertSame('4.50', $copy->items->firstWhere('description', 'Wicker basket')->unit_price);
+
+        $this->actingAs($staff)
+            ->post(route('customer-requests.christmas.store'), $this->hamperPayload(['items' => [
+                ['description' => 'Wicker basket', 'quantity' => '1', 'unit' => 'unit', 'unit_price' => 'lots', 'section' => 'other'],
+            ]]))
+            ->assertSessionHasErrors('items.0.unit_price');
+
+        // An ordinary Christmas order never keeps a price.
+        $this->actingAs($staff)
+            ->post(route('customer-requests.christmas.store'), [
+                'customer_name' => 'Olive Order', 'wanted_on' => '2026-12-23',
+                'items' => [['description' => 'Chestnuts', 'quantity' => '1', 'unit' => 'bag', 'unit_price' => '3', 'section' => 'other']],
+            ])
+            ->assertSessionHasNoErrors();
+        $this->assertNull(CustomerRequestItem::query()->where('description', 'Chestnuts')->sole()->unit_price);
+    }
+
     public function test_a_hamper_can_be_ordered_on_a_note_alone_and_edited_without_losing_its_line(): void
     {
         $this->actingAs($this->staff())

@@ -27,12 +27,15 @@ Off by default. `TILL_PINS_ENABLED=true` in `.env` (then `php artisan config:cac
 | each / bag / bunch | quantity × number of hampers |
 | kg | weight × number of hampers |
 | € worth | amount ÷ till price (VAT included), to the gram, × number of hampers |
-| typed line with no till product | left off; listed on the card as "add at the till" |
+| typed line with a price | the till's own typed-in line (see below): quantity × number of hampers at the price typed |
+| typed line by € worth | one typed-in line of that amount for each hamper |
+| typed line with no price | left off; listed on the card as "add at the till" |
 | product no longer on the till, or with no tax rate | left off, with the reason |
 | the service's own `hamper` line, cancelled lines | left off |
 
 - Price is `PRODUCTS.PRICESELL` exactly as stored (the unrounded net price), and the tax is the `TAXES` row of the product's `TAXCAT` that has no customer category. The total on the card is what the till will show.
 - Each line carries the properties the till itself sets (`product.name`, `product.taxcategoryid`, `product.categoryid`, the `product.*` flags) on top of the product's own `PRODUCTS.ATTRIBUTES`.
+- **Typed lines**: an item that is not on the till is typed on the hamper form with a name and a price each. It goes on the ticket exactly as the till makes a line when an amount is keyed in and named (`JPanelTicket.getInputProduct()`): product `xxx999_999xxx_x9x9x9` (`TillTicketBuilder::FREE_LINE_PRODUCT`, a real `PRODUCTS` row named `***`), the zero rate (every typed-in line the till has sold is at Tax Zero), the name in `product.name` and the six `product.*` flags `false`. The price is the amount charged. Left off, with a reason, if the till has no such product row or no `000` tax. The ticket's hash includes a typed line's name, so renaming one offers **Update on till**.
 - **Bottle deposits**: the till adds a deposit line from the `ticket.addline` script as a product is scanned. A pinned ticket never passes through that script, so a product with `deposit.*` attributes gets its deposit line added here, the same way as `resources/pos/deposit/script.Deposit.AddLine.bsh`.
 - Ticket name: `Hamper: <customer> (<day> <slot>)` or `Sample: <name>`. If a till pins the ticket again, uniCenta renames it to its usual time-based name; the id does not change.
 
@@ -62,7 +65,7 @@ Every push is a row in `till_pins` (`App\Models\TillPin`); its `uuid` is the `SH
 - It inserts new rows, and updates or deletes only rows whose id is in `till_pins`. Tickets pinned at the till are never touched.
 - The `till_pins` row is written first, so there is never a row on the till that is not on record.
 - Every write checks `till.pins_enabled`.
-- A typed line is never guessed at: it is left off and named on the card.
+- A typed line is never matched to a product by guesswork: with a price it goes on as a typed-in line, without one it is left off and named on the card.
 
 ## The ticket format
 
@@ -118,7 +121,7 @@ A basket (`till_baskets`, `till_basket_lines`) is a customer's shopping scanned 
 - A `till_pins` row now belongs to a hamper order or sample (`customer_request_id`) **or** a basket (`till_basket_id`); one of the two is set. Basket lines are stamped `osm.basket` in place of `osm.order`.
 - Ticket name: `Scan 14 - Mary (Katelyn 10:42)`. The number is counted per day; the name in the middle is there only when somebody typed one. An update keeps the name the ticket was sent under.
 - **Barcodes** (`lookup()`): the till looks a code up in `PRODUCTS.CODE` only, whether or not the product has a button, and so does this. A supplier's case barcode (`supplier_link.OuterCode`) is recognised and reported as a case, never added by itself.
-- **Not found**: `addUnknown()` keeps the barcode, and the ticket carries a €0 line `NOT FOUND <barcode>` with no product (as uniCenta's own typed-in lines have none) and `product.service` on, so nothing happens to stock. Whoever takes the payment deletes it and rings up the item.
+- **Not found**: `addUnknown()` keeps the barcode, and the ticket carries a €0 line `NOT FOUND <barcode>` with no product and `product.service` on, so nothing happens to stock. Whoever takes the payment deletes it and rings up the item.
 - **Weighed products**: `ISSCALE` is off on every product and the till has no scale, so a product is asked for as a weight when its `vegDetails` unit is kg or its category is in `till.weighed_categories` (`TILL_WEIGHED_CATEGORIES`, default `032` Cheese). A counted product scanned again adds to its line; each weighing is its own line.
 - A barcode with a weight or price inside it (13 digits starting 20 to 25, 28 or 02) is **not** decoded. The till's own handling of these is unreliable (a weight prefix multiplies the weight in twice), only five products have such a code and none is sold by scanning one.
 - A basket can be changed until it is sold or abandoned; it is not abandoned while its ticket is on the till.

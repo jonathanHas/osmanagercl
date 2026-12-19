@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\ChristmasOrderService;
 use App\Services\CustomerRequestService;
 use App\Services\Till\TillPinService;
+use App\Services\Till\TillTicketBuilder;
 use App\Support\PosProductAttributes;
 use DomainException;
 use Illuminate\Database\Schema\Blueprint;
@@ -319,6 +320,71 @@ class TillPinTest extends TestCase
         $this->assertSame(0.25, $preview['ticket'][0]->multiply);   // €5 of a €20/kg cheese
         $this->assertSame(5.0, $preview['total']);
         $this->assertSame('Not found on the till.', $preview['skipped'][0]['reason']);
+    }
+
+    public function test_a_typed_line_with_a_price_goes_on_as_the_tills_own_typed_line(): void
+    {
+        DB::connection('pos')->table('PRODUCTS')->insert(
+            ['ID' => TillTicketBuilder::FREE_LINE_PRODUCT, 'NAME' => '***', 'CODE' => 'xxx999', 'CATEGORY' => '000', 'TAXCAT' => '002', 'PRICESELL' => 0, 'ISSERVICE' => true],
+        );
+
+        $typed = fn (string $name, array $with) => $with + ['description' => $name, 'unit' => 'unit', 'section' => 'other'];
+
+        $order = $this->hamperOrder([
+            self::cheese(),
+            $typed('Wicker basket', ['quantity' => 2, 'unit_price' => 4.5]),
+            $typed('Local honey', ['quantity' => 7.5, 'unit' => 'eur']),
+            $typed('Ribbon', ['quantity' => 1]),
+        ]);
+
+        $preview = $this->till()->preview($order);
+
+        $this->assertCount(3, $preview['ticket']);
+
+        // Two baskets in each of three hampers, at the price typed, as the till's own typed line.
+        $basket = $preview['ticket'][1];
+        $this->assertSame(TillTicketBuilder::FREE_LINE_PRODUCT, $basket->productId);
+        $this->assertSame(6.0, $basket->multiply);
+        $this->assertSame(4.5, $basket->price);
+        $this->assertSame('000', $basket->tax->id);
+        $this->assertSame([
+            'product.name' => 'Wicker basket',
+            'product.com' => 'false',
+            'product.kitchen' => 'false',
+            'product.service' => 'false',
+            'product.vprice' => 'false',
+            'product.verpatrib' => 'false',
+            'product.warranty' => 'false',
+            'product.taxcategoryid' => '000',
+        ], $basket->properties);
+
+        // By value: one line of that amount for each hamper.
+        $honey = $preview['ticket'][2];
+        $this->assertSame(3.0, $honey->multiply);
+        $this->assertSame(7.5, $honey->price);
+
+        // 3 × (€5 cheese + €9 baskets + €7.50 honey)
+        $this->assertSame(64.5, $preview['total']);
+        $this->assertSame([['row' => 3, 'name' => 'Ribbon', 'reason' => 'Typed line with no price: add it at the till.']], $preview['skipped']);
+
+        // It reaches the till, and a new name alone is a change to send.
+        $pin = $this->till()->push($order, $this->staff());
+        $this->assertNotNull($this->pinned($pin->uuid));
+
+        $order->items->firstWhere('description', 'Wicker basket')->update(['description' => 'Willow basket']);
+        $this->assertNotSame($preview['hash'], $this->till()->preview($order->fresh())['hash']);
+    }
+
+    public function test_a_typed_line_is_left_off_when_the_till_has_no_typed_line_product(): void
+    {
+        $order = $this->hamperOrder([
+            ['description' => 'Wicker basket', 'quantity' => 1, 'unit' => 'unit', 'unit_price' => 4.5, 'section' => 'other'],
+        ]);
+
+        $preview = $this->till()->preview($order);
+
+        $this->assertSame([], $preview['ticket']);
+        $this->assertSame('The till cannot take a typed line: add it at the till.', $preview['skipped'][0]['reason']);
     }
 
     public function test_a_bottle_deposit_line_is_added_as_the_till_script_would(): void

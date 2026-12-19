@@ -200,7 +200,8 @@ class ChristmasOrderService
 
             return array_values(array_map(fn ($line) => [
                 'image_url' => $urls[$line['product_code'] ?? ''] ?? null,
-                'unit_price' => null,
+                // Only a typed line's price was posted; a product's is read again on save.
+                'unit_price' => blank($line['product_code'] ?? null) && is_numeric($line['unit_price'] ?? null) ? (float) $line['unit_price'] : null,
                 'id' => $line['id'] ?? null,
                 'product_code' => $line['product_code'] ?? null,
                 'product_name' => $line['product_name'] ?? null,
@@ -372,6 +373,8 @@ class ChristmasOrderService
                 'description' => $line->description,
                 'quantity' => (float) $line->quantity,
                 'unit' => $line->unit,
+                // Kept for a typed line; a product is priced from the till again.
+                'unit_price' => $line->unit_price !== null ? (float) $line->unit_price : null,
                 'section' => $line->section,
                 'notes' => $line->notes,
             ])->values()->all();
@@ -425,8 +428,12 @@ class ChristmasOrderService
 
         $prices = $this->tillPrices(array_column($items, 'product_code'));
 
+        // A product's price is the till's, whatever was posted. A typed line
+        // has no till price, so it keeps the one staff gave it.
         $items = array_map(fn (array $item) => [
-            'unit_price' => filled($item['product_code'] ?? null) ? ($prices[(string) $item['product_code']] ?? null) : null,
+            'unit_price' => filled($item['product_code'] ?? null)
+                ? ($prices[(string) $item['product_code']] ?? null)
+                : (is_numeric($item['unit_price'] ?? null) && (float) $item['unit_price'] > 0 ? round((float) $item['unit_price'], 2) : null),
         ] + $item, array_values($items));
 
         $budget = $data['hamper_budget'] ?? null;

@@ -300,7 +300,7 @@
                         </div>
                         <p class="shop-notice" x-show="unpriced" x-cloak>
                             <x-shop.icon name="info" size="sm" />
-                            <span x-text="unpriced === 1 ? '1 line has no till price, so it is not in the total.' : `${unpriced} lines have no till price, so they are not in the total.`"></span>
+                            <span x-text="unpriced === 1 ? '1 line has no price, so it is not in the total. Type a price under it if it is not on the till.' : `${unpriced} lines have no price, so they are not in the total.`"></span>
                         </p>
                         <p class="shop-meta" x-show="! lines.length">Type a weight beside a cheese, or search for a product, to add it. {{ $sample ? '' : 'A note on its own is enough to save the order.' }}</p>
                     @else
@@ -318,6 +318,12 @@
                                 <input type="hidden" :name="`items[${idx}][quantity]`" :value="quantityValue(row)">
                                 <input type="hidden" :name="`items[${idx}][unit]`" :value="row.unit">
                                 <input type="hidden" :name="`items[${idx}][section]`" :value="row.section">
+                                @if ($hamper)
+                                    {{-- Only a typed line posts a price; a product's is read from the till on save. --}}
+                                    <template x-if="isTyped(row)">
+                                        <input type="hidden" :name="`items[${idx}][unit_price]`" :value="priceValue(row)">
+                                    </template>
+                                @endif
 
                                 <x-shop.product-thumb expr="row" />
                                 <div class="shop-row__main">
@@ -326,6 +332,13 @@
                                     <input class="shop-input" type="text" :name="`items[${idx}][notes]`" x-model="row.note"
                                            maxlength="500" placeholder="Note, e.g. small ones" autocomplete="off"
                                            :aria-label="`Note for ${row.name}`" @keydown.enter.prevent>
+                                    @if ($hamper)
+                                        {{-- Not on the till: name it and price it here, and it goes on the ticket as a typed line. --}}
+                                        <input class="shop-input" type="text" inputmode="decimal" x-model="row.price"
+                                               x-show="isTyped(row) && row.unit !== 'eur'"
+                                               placeholder="Price each in €, e.g. 4.50" autocomplete="off"
+                                               :aria-label="`Price of ${row.name}`" @keydown.enter.prevent>
+                                    @endif
                                 </div>
                                 <button class="shop-iconbtn shop-iconbtn--ghost" type="button"
                                         :aria-label="`Another line of ${row.name}`" title="Another line of this item" @click="again(row)">

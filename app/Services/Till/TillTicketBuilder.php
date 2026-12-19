@@ -5,6 +5,7 @@ namespace App\Services\Till;
 use App\Models\Product;
 use App\Models\Tax;
 use App\Support\PosProductAttributes;
+use Illuminate\Support\Str;
 
 /**
  * Turns what was asked for (TicketRow: a till product and a quantity) into the
@@ -19,6 +20,18 @@ class TillTicketBuilder
 {
     /** The till's zero-rate tax category, which bottle deposit lines use. */
     private const DEPOSIT_TAX_CATEGORY = '000';
+
+    private ?bool $freeLineProduct = null;
+
+    /**
+     * The product the till puts on a line that is typed in as an amount and
+     * then named (JPanelTicket.getInputProduct() in 3.91.3). It is a row of
+     * PRODUCTS, so the sale's line can point at it.
+     */
+    public const FREE_LINE_PRODUCT = 'xxx999_999xxx_x9x9x9';
+
+    /** Typed-in lines at the till are all sold at the zero rate. */
+    private const FREE_LINE_TAX_CATEGORY = '000';
 
     /**
      * `lines` is for the screen (and is what gets remembered on the pin); `row`
@@ -54,7 +67,36 @@ class TillTicketBuilder
 
             if (blank($row->productCode)) {
                 if ($row->placeholder === null) {
-                    $skipped[] = ['row' => $index, 'name' => $name, 'reason' => 'Typed line with no till product: add it at the till.'];
+                    // By value the amount is the line; otherwise so many at the price typed.
+                    $byValue = $row->unit === TicketRow::UNIT_EUR;
+                    $price = $byValue ? round($row->quantity, 2) : round((float) $row->price, 2);
+                    $units = round(($byValue ? 1 : $row->quantity) * max(1, $row->times), 3);
+
+                    if ($price <= 0 || $units <= 0) {
+                        $skipped[] = ['row' => $index, 'name' => $name, 'reason' => 'Typed line with no price: add it at the till.'];
+
+                        continue;
+                    }
+
+                    $typed = $this->typedLine($name, $units, $price, $taxes);
+
+                    if ($typed === null) {
+                        $skipped[] = ['row' => $index, 'name' => $name, 'reason' => 'The till cannot take a typed line: add it at the till.'];
+
+                        continue;
+                    }
+
+                    $ticket[] = $typed;
+                    $lines[] = [
+                        'row' => $index,
+                        'name' => $name,
+                        'quantity' => $units,
+                        'by_weight' => false,
+                        'price' => $price,
+                        'value' => round($typed->gross(), 2),
+                        'deposit' => false,
+                        'typed' => true,
+                    ];
 
                     continue;
                 }
@@ -167,7 +209,7 @@ class TillTicketBuilder
     /**
      * A line with no product, at nothing: the till shows it by name, takes no
      * stock for it, and whoever takes the payment deletes it and rings up the
-     * real item. uniCenta's own typed-in lines have no product either.
+     * real item.
      *
      * @param  array<string, TillTax>  $taxes
      */
@@ -184,6 +226,38 @@ class TillTicketBuilder
             'product.taxcategoryid' => $tax->categoryId,
             'product.service' => 'true',
         ]);
+    }
+
+    /**
+     * A line as the till makes one when an amount is typed in and named: its
+     * stand-in product, the zero rate, and the name as a property. Null when
+     * this till has no such product or no zero rate.
+     *
+     * @param  array<string, TillTax>  $taxes
+     */
+    private function typedLine(string $name, float $units, float $price, array $taxes): ?TillTicketLine
+    {
+        $tax = $taxes[self::FREE_LINE_TAX_CATEGORY] ?? null;
+
+        if ($tax === null || ! $this->hasFreeLineProduct()) {
+            return null;
+        }
+
+        return new TillTicketLine(self::FREE_LINE_PRODUCT, $units, $price / (1 + $tax->rate), $tax, [
+            'product.name' => Str::limit($name, 120, ''),
+            'product.com' => 'false',
+            'product.kitchen' => 'false',
+            'product.service' => 'false',
+            'product.vprice' => 'false',
+            'product.verpatrib' => 'false',
+            'product.warranty' => 'false',
+            'product.taxcategoryid' => $tax->categoryId,
+        ]);
+    }
+
+    private function hasFreeLineProduct(): bool
+    {
+        return $this->freeLineProduct ??= Product::query()->whereKey(self::FREE_LINE_PRODUCT)->exists();
     }
 
     /**
@@ -304,12 +378,13 @@ class TillTicketBuilder
      */
     public static function hash(array $ticket): string
     {
-        return sha1(json_encode(array_map(fn (TillTicketLine $line) => [
+        return sha1(json_encode(array_map(fn (TillTicketLine $line) => array_merge([
             $line->productId,
             round($line->multiply, 3),
             round($line->price, 6),
             $line->tax->id,
             round($line->tax->rate, 6),
-        ], $ticket)));
+            // A typed line is its name: renaming it changes the ticket.
+        ], $line->productId === self::FREE_LINE_PRODUCT ? [$line->properties['product.name'] ?? ''] : []), $ticket)));
     }
 }

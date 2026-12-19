@@ -178,7 +178,7 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
             this.filtering ? (sectionLabels[row.section] ?? '') : '',
             this.priceLabel(row),
             row.favourite && ! this.hamper ? 'Favourite' : '',
-            row.code === '' && ! row.favourite ? 'Typed, to match later' : '',
+            row.code === '' && ! row.favourite ? (this.hamper ? 'Typed' : 'Typed, to match later') : '',
             row.code === '' && row.favourite && this.hamper ? 'No till price yet' : '',
         ].filter(Boolean).join(' · ');
     },
@@ -189,11 +189,35 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
 
     /** "€24.50 per kg", from the till. */
     priceLabel(row) {
-        if (row.price === null || row.price === undefined) {
-            return '';
+        const price = this.priceOf(row);
+
+        return price === null ? '' : `${this.money(price)} ${row.unit === 'kg' ? 'per kg' : 'each'}`;
+    },
+
+    /**
+     * What one comes to: the till price, or on a typed line the price staff
+     * gave it (text as it is being typed). Null when there is none.
+     */
+    priceOf(row) {
+        if (row.price === null || row.price === undefined || String(row.price).trim() === '') {
+            return null;
         }
 
-        return `${this.money(row.price)} ${row.unit === 'kg' ? 'per kg' : 'each'}`;
+        const price = amount(String(row.price).replace('€', ''));
+
+        return price > 0 || row.code !== '' ? price : null;
+    },
+
+    /** A hamper line with no till product: staff name it and price it, as on the till. */
+    isTyped(row) {
+        return this.hamper && row.code === '';
+    },
+
+    /** The price as it is posted with a typed line. */
+    priceValue(row) {
+        const price = this.priceOf(row);
+
+        return price === null ? '' : price.toFixed(2);
     },
 
     /**
@@ -211,7 +235,9 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
             return quantity;
         }
 
-        return row.price === null || row.price === undefined ? null : quantity * row.price;
+        const price = this.priceOf(row);
+
+        return price === null ? null : quantity * price;
     },
 
     lineValueLabel(row) {
@@ -258,7 +284,7 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
         return [
             quantity,
             this.hamper ? this.lineValueLabel(row) : (sectionLabels[row.section] ?? ''),
-            row.code === '' ? 'to match later' : '',
+            row.code === '' ? (this.hamper ? (this.lineValue(row) === null ? 'no price yet' : 'typed') : 'to match later') : '',
         ].filter(Boolean).join(' · ');
     },
 

@@ -419,6 +419,9 @@ class TillBasketTest extends TestCase
         $this->assertSame(4711, $pin->ticket_number);
         $this->assertSame('4.92', $pin->sold_total);
 
+        // Paid for, it leaves today's list on the Till screen.
+        $this->assertSame([], app(\App\Services\Till\TillScreen::class)->today($user));
+
         // Sold: nothing more goes into it and it is not sent again.
         foreach ([
             fn () => $this->baskets()->add($basket, self::DRINK, 1, $user),

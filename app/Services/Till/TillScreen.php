@@ -128,6 +128,8 @@ class TillScreen
             })
             // An untouched, empty basket is noise.
             ->reject(fn (array $row) => $row['state'] === self::BUILDING && $row['lines'] === 0)
+            // A paid basket is finished: leaving it listed invites someone to reopen it.
+            ->reject(fn (array $row) => $row['state'] === TillPin::STATE_SOLD)
             ->values()
             ->all();
     }

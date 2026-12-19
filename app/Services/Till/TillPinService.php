@@ -102,6 +102,8 @@ class TillPinService
                     default => TicketRow::UNIT_COUNT,
                 },
                 times: $hampers,
+                // A typed line carries the price staff gave it; a product's comes from the till.
+                price: blank($item->product_code) && $item->unit_price !== null ? (float) $item->unit_price : null,
             ))
             ->values()
             ->all();

@@ -1010,8 +1010,8 @@ textarea.shop-input { min-height: 112px; padding: 14px 20px; border-radius: var(
 @media (min-width: 1024px) {
   .shop .shop-till__top { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: stretch; }
   .shop .shop-till__strip { display: flex; gap: var(--shop-space-2); overflow-x: auto; padding: 2px 2px 6px; }
-  .shop .shop-till__today.is-alllive .shop-list, .shop .shop-till__today.is-alllive .shop-subtitle, .shop .shop-till__today .shop-row.is-live { display: none; }
-  .shop .shop-till__today.is-alllive > .shop-between { justify-content: flex-end; }
+  .shop .shop-till__today .shop-list, .shop .shop-till__today .shop-subtitle { display: none; }
+  .shop .shop-till__today > .shop-between { justify-content: flex-end; }
   .shop .shop-till__ticket { height: 0; min-height: 100%; overflow-y: auto; }
   .shop .shop-till__line { padding-block: var(--shop-space-2); }
   .shop .shop-till__line .shop-iconbtn { width: 44px; height: 44px; }
