@@ -7,7 +7,6 @@ use App\Models\POS\ClosedCash;
 use App\Models\POS\Receipt;
 use App\Models\TillCloseFix;
 use App\Models\User;
-use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -195,15 +194,17 @@ class TillCloseFixService
             'previous_reconciliation_id' => $r->previous_reconciliation_id,
         ])->all();
 
+        // A count made on the old close after the spare close had opened is a count
+        // of the later day's cash, so it follows that day to the spare close.
         if ($problem['kind'] === 'merged') {
-            [$move, $oldEnd, $newEnd] = $problem['ops'];
-            $count = $rows->firstWhere('closed_cash_id', $move['from']);
+            $spare = collect($problem['ops'])->first(fn ($op) => $op['type'] === 'close' && $op['from'] === null);
+            $spareStart = ClosedCash::find($spare['money'])?->DATESTART;
+            $count = $rows->firstWhere('closed_cash_id', $problem['close']);
 
-            if ($count
-                && ! $rows->contains('closed_cash_id', $move['to'])
-                && Carbon::parse($count->date)->toDateString() === substr($newEnd['to'], 0, 10)
-                && Carbon::parse($count->date)->toDateString() !== substr($oldEnd['to'], 0, 10)) {
-                $count->closed_cash_id = $move['to'];
+            if ($count && $spareStart
+                && ! $rows->contains('closed_cash_id', $spare['money'])
+                && $count->counted_at !== null && $count->counted_at->gt($spareStart)) {
+                $count->closed_cash_id = $spare['money'];
                 $count->saveQuietly();
             }
         }

@@ -267,6 +267,92 @@
             </div>
         </div>
 
+        {{-- Diagnostics --}}
+        @if ($diagnostics)
+            <div class="space-y-3" x-data="{ copied: false }">
+                <div class="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">What the till recorded, {{ \Carbon\Carbon::parse($diagnostics['from'])->format('j M') }} to {{ \Carbon\Carbon::parse($diagnostics['until'])->format('j M Y') }}</h3>
+                        <p class="text-sm text-gray-600 dark:text-gray-400">Every close and every day's sales on every till name, whether or not anything is flagged.</p>
+                    </div>
+                    <form method="GET" action="{{ route('tools.till-close-check') }}" class="flex items-center gap-2">
+                        <label for="until" class="text-sm text-gray-600 dark:text-gray-400">Ten days up to</label>
+                        <input type="date" id="until" name="until" value="{{ $diagnostics['until'] }}" class="rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm">
+                        <button type="submit" class="px-3 py-1.5 bg-gray-700 hover:bg-gray-800 text-white text-sm font-medium rounded-md">Show</button>
+                    </form>
+                </div>
+
+                <div class="bg-gray-800 rounded-lg p-5 space-y-5">
+                    <div>
+                        <h4 class="text-sm font-semibold text-gray-100 mb-2">Sales by day, and the close each went on</h4>
+                        @forelse ($diagnostics['days'] as $day => $lines)
+                            @php
+                                // Odd: one till name with real sales (not just a few after closing) on two closes in a day.
+                                $odd = collect($lines)->where('n', '>=', $thresholds['stale'])->groupBy('host')->contains(fn ($g) => $g->count() > 1);
+                            @endphp
+                            <div class="flex flex-wrap gap-x-4 border-b border-gray-700/60 py-1.5 text-sm">
+                                <div class="w-28 flex-none font-medium {{ $odd ? 'text-amber-300' : 'text-gray-100' }}">{{ \Carbon\Carbon::parse($day)->format('D j M') }}</div>
+                                <div class="flex-1 min-w-0 space-y-0.5">
+                                    @foreach ($lines as $l)
+                                        <div class="text-gray-300">
+                                            <span class="text-gray-100 font-medium">{{ $l['close'] }}</span>
+                                            · {{ $l['n'] }} {{ $l['n'] === 1 ? 'receipt' : 'receipts' }} · {{ substr($l['first'], 0, 5) }} to {{ substr($l['last'], 0, 5) }}
+                                            · {{ $eur($l['takings']) }} · cash {{ $eur($l['cash']) }}
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @empty
+                            <p class="text-sm text-gray-400">No sales in these days.</p>
+                        @endforelse
+                        <p class="text-xs text-gray-500 mt-2">A day in amber has {{ $thresholds['stale'] }} or more sales on two closes of the same till. A few sales after closing time on the next close is normal.</p>
+                    </div>
+
+                    <div>
+                        <h4 class="text-sm font-semibold text-gray-100 mb-2">Closes that started, ended or took a sale in these days</h4>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full text-sm">
+                                <thead>
+                                    <tr class="text-xs uppercase tracking-wide text-gray-400 border-b border-gray-700">
+                                        <th class="text-left py-1.5 pr-3">Close</th>
+                                        <th class="text-left py-1.5 px-3">Started</th>
+                                        <th class="text-left py-1.5 px-3">Ended</th>
+                                        <th class="text-right py-1.5 px-3">Receipts</th>
+                                        <th class="text-left py-1.5 px-3">First sale</th>
+                                        <th class="text-left py-1.5 px-3">Last sale</th>
+                                        <th class="text-left py-1.5 pl-3">Id</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="text-gray-200">
+                                    @foreach ($diagnostics['closes'] as $c)
+                                        <tr class="border-b border-gray-700/60">
+                                            <td class="py-1.5 pr-3 whitespace-nowrap">{{ $c['host'] }} #{{ $c['seq'] }}@if ($c['newest']) <span class="text-xs text-gray-400">newest</span>@endif</td>
+                                            <td class="py-1.5 px-3 whitespace-nowrap">{{ $c['start'] ? \Carbon\Carbon::parse($c['start'])->format('D j M H:i:s') : '' }}</td>
+                                            <td class="py-1.5 px-3 whitespace-nowrap">{!! $c['end'] ? e(\Carbon\Carbon::parse($c['end'])->format('D j M H:i:s')) : '<span class="text-amber-300">open</span>' !!}</td>
+                                            <td class="py-1.5 px-3 text-right tabular-nums">{{ $c['receipts'] }}</td>
+                                            <td class="py-1.5 px-3 whitespace-nowrap">{{ $c['first'] ? \Carbon\Carbon::parse($c['first'])->format('D j M H:i') : '' }}</td>
+                                            <td class="py-1.5 px-3 whitespace-nowrap">{{ $c['last'] ? \Carbon\Carbon::parse($c['last'])->format('D j M H:i') : '' }}</td>
+                                            <td class="py-1.5 pl-3 font-mono text-xs text-gray-400">{{ substr($c['money'], 0, 8) }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between gap-3 mb-2">
+                            <h4 class="text-sm font-semibold text-gray-100">The same as text, to copy</h4>
+                            <button type="button" class="px-3 py-1 bg-gray-700 hover:bg-gray-600 text-gray-100 text-xs font-medium rounded-md"
+                                    x-on:click="$refs.dump.select(); navigator.clipboard?.writeText($refs.dump.value).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"
+                                    x-text="copied ? 'Copied' : 'Copy'">Copy</button>
+                        </div>
+                        <textarea x-ref="dump" id="till-close-dump" readonly rows="8" class="w-full rounded-md bg-gray-900 border-gray-700 text-gray-300 font-mono text-xs">{{ $diagnostics['text'] }}</textarea>
+                    </div>
+                </div>
+            </div>
+        @endif
+
         {{-- Log --}}
         <div class="space-y-3">
             <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Fixes made here</h3>

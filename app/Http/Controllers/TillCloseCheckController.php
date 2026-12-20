@@ -7,6 +7,7 @@ use App\Models\Till;
 use App\Models\TillCloseFix;
 use App\Services\Cash\TillCloseCheckService;
 use App\Services\Cash\TillCloseFixService;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -17,11 +18,18 @@ use Illuminate\View\View;
  */
 class TillCloseCheckController extends Controller
 {
-    public function index(TillCloseCheckService $check): View
+    public function index(Request $request, TillCloseCheckService $check): View
     {
         $problems = collect();
         $tills = collect();
         $error = null;
+        $diagnostics = null;
+
+        try {
+            $until = $request->filled('until') ? Carbon::parse($request->query('until')) : Carbon::today();
+        } catch (\Throwable $e) {
+            $until = Carbon::today();
+        }
 
         try {
             // Always read the till afresh here; the cache is for the till count warning.
@@ -33,6 +41,8 @@ class TillCloseCheckController extends Controller
                 'problems' => $problems->where('host', $till->pos_host)->count(),
                 'recent' => $check->recentCloses($till),
             ]);
+
+            $diagnostics = $check->diagnostics($until);
         } catch (\Throwable $e) {
             report($e);
             $error = 'The till database could not be read just now. Try again in a minute.';
@@ -42,6 +52,7 @@ class TillCloseCheckController extends Controller
             'problems' => $problems,
             'tills' => $tills,
             'error' => $error,
+            'diagnostics' => $diagnostics,
             'log' => TillCloseFix::with(['user', 'undoneBy'])->latest('id')->limit(30)->get(),
             'thresholds' => [
                 'day' => TillCloseCheckService::DAY_RECEIPTS,

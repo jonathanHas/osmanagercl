@@ -20,8 +20,9 @@ use Illuminate\Support\Facades\DB;
  * A close owns the receipts timed after its DATESTART up to and including its
  * DATEEND. Four things are looked for, per active till:
  *
- *  - merged:  Close Cash opened a new close but the till kept selling on the old
- *             one, so the old close holds two days and the new one was left open.
+ *  - merged:  Close Cash opened a new close but the till (then or on a later day)
+ *             sold on the old one again, so the old close holds two days and a
+ *             newer one was left open.
  *  - stale:   receipts written to a close after it had ended.
  *  - dates:   a close that starts after it ends (left by a fix made by hand).
  *  - noclose: two days in one close and no spare close to move a day into
@@ -187,6 +188,97 @@ class TillCloseCheckService
         ]);
     }
 
+    // ------------------------------------------------------------ diagnostics
+
+    /**
+     * The raw picture for a run of days, on every host: each close that started,
+     * ended or took a sale in the period, and for each day which close its sales
+     * went on. `text` is the same as plain text, for pasting elsewhere.
+     *
+     * @return array{from: string, until: string, closes: array<int, array<string, mixed>>, days: array<string, array<int, array<string, mixed>>>, text: string}
+     */
+    public function diagnostics(Carbon $until, int $days = 10): array
+    {
+        $from = $until->copy()->subDays($days - 1)->startOfDay()->format(self::FORMAT);
+        $to = $until->copy()->endOfDay()->format(self::FORMAT);
+
+        $perDay = Receipt::whereBetween('DATENEW', [$from, $to])
+            ->selectRaw('MONEY as money, DATE(DATENEW) as d, COUNT(*) as n, MIN(DATENEW) as first, MAX(DATENEW) as last')
+            ->groupBy('MONEY', DB::raw('DATE(DATENEW)'))
+            ->toBase()->get();
+
+        $paid = Payment::join('RECEIPTS', 'PAYMENTS.RECEIPT', '=', 'RECEIPTS.ID')
+            ->whereBetween('RECEIPTS.DATENEW', [$from, $to])
+            ->selectRaw('RECEIPTS.MONEY as money, DATE(RECEIPTS.DATENEW) as d, PAYMENTS.PAYMENT as type, SUM(PAYMENTS.TOTAL) as total')
+            ->groupBy('RECEIPTS.MONEY', DB::raw('DATE(RECEIPTS.DATENEW)'), 'PAYMENTS.PAYMENT')
+            ->toBase()->get()
+            ->groupBy(fn ($r) => $r->money.'|'.$r->d);
+
+        $rows = ClosedCash::whereIn('MONEY', $perDay->pluck('money')->unique()->all())
+            ->orWhereBetween('DATESTART', [$from, $to])
+            ->orWhereBetween('DATEEND', [$from, $to])
+            ->orderBy('HOST')->orderBy('DATESTART')
+            ->get();
+
+        $totals = Receipt::whereIn('MONEY', $rows->pluck('MONEY')->all())
+            ->selectRaw('MONEY as money, COUNT(*) as n, MIN(DATENEW) as first, MAX(DATENEW) as last')
+            ->groupBy('MONEY')->toBase()->get()->keyBy('money');
+
+        $newest = ClosedCash::selectRaw('HOST as host, MAX(DATESTART) as start')->groupBy('HOST')->toBase()->pluck('start', 'host');
+        $label = [];
+        $hostOf = $rows->pluck('HOST', 'MONEY');
+        $closes = [];
+        foreach ($rows as $c) {
+            $label[$c->MONEY] = $c->HOST.' #'.$c->HOSTSEQUENCE;
+            $t = $totals[$c->MONEY] ?? null;
+            $closes[] = [
+                'host' => $c->HOST,
+                'seq' => $c->HOSTSEQUENCE,
+                'money' => $c->MONEY,
+                'start' => $c->DATESTART?->format(self::FORMAT),
+                'end' => $c->DATEEND?->format(self::FORMAT),
+                'nosales' => $c->NOSALES,
+                'receipts' => (int) ($t->n ?? 0),
+                'first' => $t ? Carbon::parse($t->first)->format(self::FORMAT) : null,
+                'last' => $t ? Carbon::parse($t->last)->format(self::FORMAT) : null,
+                'newest' => $c->DATESTART && Carbon::parse($newest[$c->HOST])->equalTo($c->DATESTART),
+            ];
+        }
+
+        $byDay = [];
+        foreach ($perDay->sortBy(fn ($r) => $r->d.'|'.$r->first) as $r) {
+            $lines = $paid[$r->money.'|'.$r->d] ?? collect();
+            $byDay[$r->d][] = [
+                'close' => $label[$r->money] ?? 'no close row ('.substr($r->money, 0, 8).'…)',
+                'money' => $r->money,
+                'host' => $hostOf[$r->money] ?? null,
+                'n' => (int) $r->n,
+                'first' => substr((string) $r->first, 11, 8),
+                'last' => substr((string) $r->last, 11, 8),
+                'takings' => round((float) $lines->where('type', '!=', 'debtpaid')->sum('total'), 2),
+                'cash' => round((float) $lines->whereIn('type', self::CASH_TYPES)->sum('total'), 2),
+            ];
+        }
+        ksort($byDay);
+
+        $text = ['Till closes '.substr($from, 0, 10).' to '.substr($to, 0, 10).' (read '.Carbon::now()->format(self::FORMAT).')', '', 'CLOSES'];
+        foreach ($closes as $c) {
+            $text[] = sprintf('%s #%s  %s  start %s  end %s  NOSALES %s  receipts %d  first %s  last %s%s',
+                $c['host'], $c['seq'], $c['money'], $c['start'] ?? 'NULL', $c['end'] ?? 'NULL', $c['nosales'],
+                $c['receipts'], $c['first'] ?? '-', $c['last'] ?? '-', $c['newest'] ? '  (newest on host)' : '');
+        }
+        $text[] = '';
+        $text[] = 'SALES BY DAY';
+        foreach ($byDay as $day => $lines) {
+            $text[] = Carbon::parse($day)->format('D Y-m-d');
+            foreach ($lines as $l) {
+                $text[] = sprintf('  %s  %d receipts  %s to %s  takings %.2f  cash %.2f', $l['close'], $l['n'], $l['first'], $l['last'], $l['takings'], $l['cash']);
+            }
+        }
+
+        return ['from' => substr($from, 0, 10), 'until' => substr($to, 0, 10), 'closes' => $closes, 'days' => $byDay, 'text' => implode("\n", $text)];
+    }
+
     // -------------------------------------------------------------- detection
 
     /** @return array<int, array<string, mixed>> */
@@ -229,7 +321,7 @@ class TillCloseCheckService
                 $closeDays = $days[$close['money']] ?? collect();
 
                 $problem = $this->stale($close, $closeDays, $list, $newest)
-                    ?? $this->twoDays($close, $closeDays, $list, $newest)
+                    ?? $this->twoDays($close, $closeDays, $list)
                     ?? $this->datesOutOfOrder($close, $list);
 
                 if ($problem !== null) {
@@ -294,35 +386,54 @@ class TillCloseCheckService
     }
 
     /**
-     * A close with a full day's receipts on two dates: merged when a spare close
-     * was opened inside it and left open, otherwise Close Cash was not pressed.
+     * A close with a full day's receipts on two dates. Any other close of the till
+     * opened while this one was running proves Close Cash was pressed then, so the
+     * close really ended at the first of them and its later sales belong on those
+     * closes: merged, fixable when the last of them is still open (the one the
+     * second Close Cash should have ended). With none, Close Cash was not pressed.
      *
      * @param  array<string, mixed>  $close
      * @return array<string, mixed>|null
      */
-    private function twoDays(array $close, Collection $closeDays, Collection $list, string $newest): ?array
+    private function twoDays(array $close, Collection $closeDays, Collection $list): ?array
     {
         if ($closeDays->filter(fn ($d) => (int) $d->n >= self::DAY_RECEIPTS)->count() < 2) {
             return null;
         }
 
-        $spare = $list->first(fn ($s) => $s['end'] === null
-            && $s['money'] !== $newest
-            && $s['money'] !== $close['money']
-            && $s['start'] > $close['start']
-            && ($close['end'] === null || $s['start'] < $close['end']));
+        $inner = $close['end'] === null ? collect() : $list
+            ->filter(fn ($s) => $s['money'] !== $close['money']
+                && $s['start'] > $close['start']
+                && $s['start'] < $close['end']
+                && ($s['end'] === null || $s['start'] <= $s['end']))
+            ->values();
 
-        $toMove = $spare ? Receipt::where('MONEY', $close['money'])->where('DATENEW', '>', $spare['start'])->count() : 0;
-
-        if ($spare === null || $toMove === 0 || $close['end'] === null) {
+        $spare = $inner->last();
+        if ($spare === null || $spare['end'] !== null) {
             return ['kind' => 'noclose', 'ops' => []];
         }
 
-        return ['kind' => 'merged', 'ops' => [
-            ['type' => 'receipts', 'from' => $close['money'], 'to' => $spare['money'], 'after' => $spare['start'], 'until' => null, 'count' => $toMove],
-            ['type' => 'close', 'money' => $close['money'], 'column' => 'DATEEND', 'from' => $close['end'], 'to' => $spare['start']],
-            ['type' => 'close', 'money' => $spare['money'], 'column' => 'DATEEND', 'from' => null, 'to' => $close['end']],
-        ]];
+        // Each close opened inside takes this close's sales from its own start to the next one's.
+        $ops = [];
+        foreach ($inner as $i => $target) {
+            $until = $inner[$i + 1]['start'] ?? null;
+            $count = Receipt::where('MONEY', $close['money'])
+                ->where('DATENEW', '>', $target['start'])
+                ->when($until, fn ($q) => $q->where('DATENEW', '<=', $until))
+                ->count();
+            if ($count > 0) {
+                $ops[] = ['type' => 'receipts', 'from' => $close['money'], 'to' => $target['money'], 'after' => $target['start'], 'until' => $until, 'count' => $count];
+            }
+        }
+
+        if ($ops === []) {
+            return ['kind' => 'noclose', 'ops' => []];
+        }
+
+        $ops[] = ['type' => 'close', 'money' => $close['money'], 'column' => 'DATEEND', 'from' => $close['end'], 'to' => $inner->first()['start']];
+        $ops[] = ['type' => 'close', 'money' => $spare['money'], 'column' => 'DATEEND', 'from' => null, 'to' => $close['end']];
+
+        return ['kind' => 'merged', 'ops' => $ops, 'also' => $inner->pluck('money')->all(), 'pressed' => $inner->first()['start'], 'spare' => $spare['money']];
     }
 
     /**
@@ -371,7 +482,7 @@ class TillCloseCheckService
      * a timeline now and after, each close's totals before and after, the writes
      * in words, and any till counts that hang off the closes.
      *
-     * @param  array{kind: string, ops: array<int, array<string, mixed>>}  $problem
+     * @param  array<string, mixed>  $problem
      * @param  array<string, mixed>  $close
      * @return array<string, mixed>
      */
@@ -382,6 +493,7 @@ class TillCloseCheckService
 
         $monies = collect([$close['money']])
             ->merge(collect($ops)->flatMap(fn ($op) => $op['type'] === 'receipts' ? [$op['from'], $op['to']] : [$op['money']]))
+            ->merge($problem['also'] ?? [])
             ->unique()->values();
 
         $palette = ['#60a5fa', '#c084fc', '#fbbf24', '#9ca3af'];
@@ -390,7 +502,19 @@ class TillCloseCheckService
             $closes[$money] = $byMoney[$money] + ['colour' => $palette[min($i, count($palette) - 1)]];
         }
 
-        $receipts = $this->receipts($monies->all(), $ops);
+        // For the picture only: every other close of the till that ran while this one
+        // did, so a day that went onto another close is not simply missing.
+        $windowEnd = $close['end'] ?? Carbon::now()->format(self::FORMAT);
+        $alongside = $list
+            ->filter(fn ($o) => ! $monies->contains($o['money'])
+                && $o['start'] < $windowEnd
+                && ($o['end'] ?? $o['start']) > $close['start'])
+            ->take(-6);
+        foreach ($alongside as $o) {
+            $closes[$o['money']] = $o + ['colour' => '#9ca3af'];
+        }
+
+        $receipts = $this->receipts(array_keys($closes), $ops);
         $moved = $receipts->filter(fn ($r) => $r['now'] !== $r['after']);
         $movedDays = $moved->pluck('date')->unique()->sort()->values();
 
@@ -404,8 +528,8 @@ class TillCloseCheckService
         [$title, $sub, $what] = match ($problem['kind']) {
             'merged' => [
                 "{$daysLabel} are in one close",
-                "{$till->name} · close {$seq($close['money'])} holds both days · close {$seq($ops[0]['to'])} was opened and left open",
-                'Close Cash was pressed at '.$this->at($ops[0]['after']).' and close '.$seq($ops[0]['to']).' was opened, but the till kept putting sales on close '.$seq($close['money']).'. The next Close Cash ended '.$seq($close['money']).' again and '.$seq($ops[0]['to']).' was never closed.',
+                "{$till->name} · close {$seq($close['money'])} holds both days · close {$seq($problem['spare'])} was opened and left open",
+                'Close Cash was pressed at '.$this->at($problem['pressed']).', which ended close '.$seq($close['money']).', but the till later put more sales on it. The last Close Cash ended '.$seq($close['money']).' again, and close '.$seq($problem['spare']).', which those sales belong on, was never closed.',
             ],
             'stale' => [
                 $moved->count()." sales from {$movedLabel} sit on a close that had ended",

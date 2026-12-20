@@ -25,10 +25,12 @@ timed after its `DATESTART` up to and including its `DATEEND`.
 
 | Kind | Rule | Fix |
 |---|---|---|
-| `merged` Two days in one close | `DAY_RECEIPTS` (10) or more receipts on more than one date, and a close of the same till that was opened inside it, is still open and is not the till's newest | Receipts timed after the spare close's `DATESTART` move to it; the old close's `DATEEND` becomes that moment; the spare close gets the old `DATEEND` |
+| `merged` Two days in one close | `DAY_RECEIPTS` (10) or more receipts on more than one date, and at least one other close of the same till opened while it was running, the last of them still open | The close really ended when the first of those closes opened, so its `DATEEND` becomes that moment; its later receipts move to the close that was open when each was rung up; the open one gets the old `DATEEND` |
 | `stale` Sales on a finished close | `STALE_RECEIPTS` (5) or more receipts timed after their close's `DATEEND` | Each moves to the close that was open at that time. No close times change |
 | `dates` Dates out of order | `DATESTART` later than `DATEEND` (left by a hand fix) | Its `DATESTART` becomes the previous close's `DATEEND`; a neighbour that still spans it starts when it ended. No receipts move |
 | `noclose` Close Cash not pressed | Two full days in one close and no spare close | None. Flagged so it is known; **Mark as checked** takes it off the list |
+
+The close left open may be the till's newest (seen 2026-12-20: Friday closed properly, Saturday ran on its own close, on Sunday the till sold on Friday's close again). A close that opened before the flagged one ended is never the one in normal use, because a normal close starts exactly when the one before it ends. A till count on the flagged close moves to the open close only if it was counted after that close opened.
 
 Why these numbers: on the live data, 2,288 of 2,295 closes since 2023 had fewer
 than 10 receipts on their second date (a few sales after closing time); the other 7
@@ -61,8 +63,8 @@ fresh, and every write clears the cache.
 Counts hang off `cash_reconciliations.closed_cash_id`. When receipts move, each
 count on the closes involved gets its close's till totals again
 (`TillCountService::posTotals`) and a fresh variance (`recalculate`). For a merged
-close, a count dated on the second day (made after the second Close Cash) is moved
-to the close that now holds that day. Undo restores the rows as they were. A
+close, a count made after the spare close opened is a count of the later day and
+is moved to that close. Undo restores the rows as they were. A
 dates-only fix leaves counts alone.
 
 ## Warnings
@@ -73,6 +75,16 @@ dates-only fix leaves counts alone.
   is not marked as checked. `dates` problems give no warning, since totals are
   right. Admins also get a link to the page. The call never throws.
 - **Dashboard**: admins see a red line with the number of closes that need a look.
+
+## Diagnostics
+
+The page always shows **What the till recorded** for ten days (up to today, or a date
+picked there): each day's sales with the close they went on, and every close that
+started, ended or took a sale in those days. It covers every host, not only
+registered tills, so sales that went on another till name or on a close nothing
+flags are still visible. The same is given as plain text with a Copy button
+(`TillCloseCheckService::diagnostics()`). A problem's timeline also draws, in grey,
+the till's other closes that ran alongside the flagged one.
 
 ## Limits
 

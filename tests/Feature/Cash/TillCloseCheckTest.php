@@ -162,6 +162,48 @@ class TillCloseCheckTest extends TestCase
         $this->assertSame(0.0, (float) $count->variance);
     }
 
+    public function test_a_close_reused_a_day_later_gives_the_later_day_to_the_close_left_open(): void
+    {
+        // Friday on C, closed properly. Saturday on S, closed properly, which opened S2.
+        // On Sunday the till sold on C again and its Close Cash ended C a second time.
+        $this->close('C', 10, '2026-11-12 18:47:00', '2026-11-15 15:40:00');
+        $this->close('S', 11, '2026-11-13 18:50:00', '2026-11-14 18:30:00');
+        $this->close('S2', 12, '2026-11-14 18:30:00', null); // the newest close on the till
+        $this->receipts('C', '2026-11-13 09:00:00', 12);
+        $this->receipts('S', '2026-11-14 09:00:00', 12);
+        $this->receipts('C', '2026-11-15 10:00:00', 11);
+
+        // Friday's count, made on Friday evening.
+        Carbon::setTestNow('2026-11-13 19:00:00');
+        $counts = app(TillCountService::class);
+        DB::connection('pos')->table('CLOSEDCASH')->where('MONEY', 'C')->update(['DATEEND' => '2026-11-13 18:50:00']);
+        $count = $counts->save($counts->session('C'), $this->till('OrgStore'), $this->admin, $this->admin, [
+            'cash_50' => 2, 'cash_20' => 1, 'note_float' => 0, 'coin_float' => null, 'card' => 0, 'money_added' => 0, 'payments' => [], 'note' => '',
+        ]);
+        DB::connection('pos')->table('CLOSEDCASH')->where('MONEY', 'C')->update(['DATEEND' => '2026-11-15 15:40:00']);
+        Carbon::setTestNow('2026-11-20 10:00:00');
+
+        $problem = $this->check->open(fresh: true)->sole();
+        $this->assertSame('merged', $problem['kind']);
+        $this->assertSame(11, $problem['moved']);
+
+        $this->fixes->apply($problem['signature'], $this->admin);
+
+        $this->assertSame(12, $this->onClose('C'));
+        $this->assertSame(12, $this->onClose('S'));
+        $this->assertSame(11, $this->onClose('S2'));
+        $this->assertSame('2026-11-13 18:50:00', $this->closeRow('C')->DATEEND);
+        $this->assertSame('2026-11-14 18:30:00', $this->closeRow('S')->DATEEND);
+        $this->assertSame('2026-11-15 15:40:00', $this->closeRow('S2')->DATEEND);
+        $this->assertCount(0, $this->check->open(fresh: true));
+
+        // Friday's count stays on Friday's close and is right again.
+        $count->refresh();
+        $this->assertSame('C', $count->closed_cash_id);
+        $this->assertSame(120.0, (float) $count->pos_cash_total);
+        $this->assertSame(0.0, (float) $count->variance);
+    }
+
     public function test_sales_written_to_a_finished_close_move_to_the_close_that_was_open(): void
     {
         $this->close('A', 1, '2026-11-09 18:30:00', '2026-11-10 18:30:00');
@@ -274,6 +316,28 @@ class TillCloseCheckTest extends TestCase
 
         $this->actingAs($this->admin)->post(route('tools.till-close-check.undo', $fix))->assertSessionHas('success');
         $this->assertSame(0, $this->onClose('S'));
+    }
+
+    public function test_the_page_shows_every_days_sales_and_closes_on_every_till_name(): void
+    {
+        $this->close('C', 10, '2026-11-12 18:47:00', '2026-11-15 15:40:00');
+        $this->close('S', 11, '2026-11-13 18:50:00', '2026-11-14 18:30:00');
+        $this->close('X', 1, '2026-11-14 08:00:00', null, 'Some Other PC'); // not a registered till
+        $this->receipts('C', '2026-11-13 09:00:00', 12);
+        $this->receipts('S', '2026-11-14 09:00:00', 3);
+        $this->receipts('X', '2026-11-14 10:00:00', 4);
+
+        $diagnostics = $this->check->diagnostics(Carbon::parse('2026-11-15'));
+
+        $this->assertSame(['2026-11-13', '2026-11-14'], array_keys($diagnostics['days']));
+        $this->assertSame(['OrgStore #11', 'Some Other PC #1'], array_column($diagnostics['days']['2026-11-14'], 'close'));
+        $this->assertSame(40.0, $diagnostics['days']['2026-11-14'][1]['takings']);
+        $this->assertStringContainsString('Some Other PC #1  X  start 2026-11-14 08:00:00  end NULL', $diagnostics['text']);
+
+        $this->actingAs($this->admin)->get(route('tools.till-close-check', ['until' => '2026-11-15']))
+            ->assertOk()
+            ->assertSee('Some Other PC #1')
+            ->assertSee('What the till recorded, 6 Nov to 15 Nov 2026');
     }
 
     public function test_the_till_count_warns_while_its_close_is_on_the_list(): void
