@@ -989,6 +989,23 @@ Complete till review and transaction analysis for POS data with modern interface
 
 📖 [Receipts Management Documentation](./management/receipts.md)
 
+### Coffee Stock
+Shop screen for noting stock taken from the shop for the coffee bar.
+- **Take 1 / Take 2 or scan**: lowers the till stock at once, listed under Taken today with Undo
+- **Stock review**: till stock, taken today and in 7 days, and last count for every listed product; Fix count
+- **Order graphs**: movements are added to the purple Coffee line
+
+📖 [Coffee Stock Documentation](./features/coffee-stock.md)
+
+### Till Close Check
+Admin page for till closes that went wrong (the "closed cash disappears" fault).
+- **Finds**: two days in one close, sales on a finished close, dates out of order, Close Cash not pressed
+- **Shows**: a day-by-day timeline now and after, each close's totals before and after, the exact rows written
+- **Fixes**: apply with a confirm step, undo from the log; till counts on the closes are worked out again
+- **Warns**: banner on the till count (Shop and office) and a line on the admin dashboard
+
+📖 [Till Close Check Documentation](./features/till-close-check.md)
+
 ### Coffee KDS (Kitchen Display System)
 Real-time coffee order tracking system for baristas with optimized performance.
 - **Fast Order Detection**: 2-3 second detection time using direct database polling

@@ -116,7 +116,16 @@
                 </div>
             </div>
 
-            <!-- Amazon Pending Invoices Alert (if any) -->
+            <!-- Till closes that went wrong (admins) -->
+            @if(($tillCloseProblems ?? 0) > 0)
+            <div class="mb-8">
+                <a href="{{ route('tools.till-close-check') }}" class="block bg-red-600 hover:bg-red-700 shadow rounded-lg px-6 py-4 text-white">
+                    <span class="font-bold">{{ $tillCloseProblems }} till {{ $tillCloseProblems == 1 ? 'close needs' : 'closes need' }} a look.</span>
+                    <span class="text-red-100">Sales may be on the wrong day. Open Till Close Check.</span>
+                </a>
+            </div>
+            @endif
+
             @if(auth()->user()->can('invoices.manage') && ($amazonPendingCount ?? 0) > 0)
             <div class="mb-8">
                 <div class="bg-gradient-to-r from-orange-500 to-red-600 overflow-hidden shadow rounded-lg">

@@ -205,6 +205,8 @@ For a complete list of all features with detailed descriptions, see **[Features 
 **POS Integration**
 - Receipts Management
 - Coffee KDS (Kitchen Display)
+- Coffee Stock (`/shop/coffee-stock`: note stock taken off the shelves for the coffee bar, lowers till stock at once, undo the same day, fix a count; movements feed the Coffee line on order graphs; written only by `CoffeeStockService`)
+- Till Close Check (`/tools/till-close-check`: finds till closes where two days ended up together or sales sit on a finished close, shows each on a timeline, applies and undoes the fix; warning on the till count; admins; the only writes to `RECEIPTS.MONEY` and `CLOSEDCASH` dates, by `TillCloseFixService`)
 - User Roles & Permissions
 
 See **[Features Index](./docs/FEATURES_INDEX.md)** for complete details on each feature.
@@ -275,6 +277,8 @@ php artisan optimize:clear     # Clear caches
 - **Supplier Sales**: [Supplier Sales](./docs/features/supplier-sales-analysis.md) - `SupplierSalesAnalysisService`, how steadiness / strong / trend are worked out, threshold constants, why weeks are bucketed in PHP
 - **Supplier Payments**: [Supplier Payments](./docs/features/supplier-payments.md) - `supplier_payments` + `invoices.supplier_payment_id`, `SupplierPaymentService` as the one writer, the observer that keeps other payment routes in step, how history was backfilled
 - **Electricity**: [Electricity](./docs/features/electricity.md) - Neutral bill shape, `FlogasBillParser` quirks, checks, how monthly kWh and cost are derived, adding a provider parser
+- **Coffee Stock**: [Coffee Stock](./docs/features/coffee-stock.md) - `CoffeeStockService` as the one writer of `coffee_stock_movements`, the `STOCKCURRENT` write, permissions, how movements join the Coffee figures on order graphs
+- **Till Close Check**: [Till Close Check](./docs/features/till-close-check.md) - The closed-cash fault, the four kinds flagged and their thresholds, `TillCloseFixService` as the one writer, what a fix records for undo, how till counts follow a fix, the till count warning
 - **Udea Pallet Space**: [Udea Pallet Volumes](./docs/features/udea-pallet-volumes.md) - Basket-only data source, sync page, order-page pallet fill
 - **Features**: [Features Index](./docs/FEATURES_INDEX.md)
 - **Troubleshooting**: [Known Issues](./docs/development/known-issues.md)

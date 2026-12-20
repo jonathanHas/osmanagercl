@@ -673,6 +673,7 @@ class SalesRepository
     /**
      * Get weekly sales TO internal customers (Coffee and Kitchen) for multiple products in bulk.
      * This tracks products sold/transferred to internal departments.
+     * Coffee also includes stock noted on Shop > Coffee stock (CoffeeStockService).
      * Fetches BOTH Coffee and Kitchen in a single query for efficiency.
      *
      * @param  array  $productIds  Array of product IDs
@@ -761,6 +762,29 @@ class SalesRepository
             $kitchenResult[$productId] = array_values($kitchenWeeks);
         }
 
+        // Stock noted on Shop > Coffee stock never goes through a till ticket, so
+        // it is added to the Coffee figures here, week by week.
+        $taken = app(\App\Services\CoffeeStock\CoffeeStockService::class)
+            ->dailyUnits(array_map('strval', $productIds), $startRange, $endOfCurrentWeek);
+
+        foreach ($taken as $row) {
+            if (! isset($coffeeResult[$row->product_id])) {
+                continue;
+            }
+
+            $weekKey = Carbon::parse($row->day)->startOfWeek()->format('Y-m-d');
+            $weeks = $coffeeResult[$row->product_id];
+
+            foreach ($weeks as $index => $week) {
+                if ($week['week_start'] === $weekKey) {
+                    $weeks[$index]['units'] = round($week['units'] + $row->units, 3);
+                    break;
+                }
+            }
+
+            $coffeeResult[$row->product_id] = $weeks;
+        }
+
         return [
             'coffee' => $coffeeResult,
             'kitchen' => $kitchenResult,
@@ -768,7 +792,8 @@ class SalesRepository
     }
 
     /**
-     * Units sold TO the internal customers (Coffee and Kitchen) per product per day.
+     * Units sold TO the internal customers (Coffee and Kitchen) per product per day,
+     * plus stock noted on Shop > Coffee stock (as Coffee).
      *
      * The daily sales summary leaves these tickets out, so anything that plots the
      * summary and wants the department split reads them here. Days are returned raw
@@ -797,7 +822,19 @@ class SalesRepository
             ->selectRaw('DATE(RECEIPTS.DATENEW) as sale_date')
             ->selectRaw('SUM(ABS(TICKETLINES.UNITS)) as total_units')
             ->groupBy('TICKETLINES.PRODUCT', 'CUSTOMERS.NAME', 'sale_date')
-            ->get();
+            ->get()
+            // Plus what was noted on Shop > Coffee stock, as further Coffee rows
+            // (callers add rows up, so a day may appear twice).
+            ->concat(
+                app(\App\Services\CoffeeStock\CoffeeStockService::class)
+                    ->dailyUnits(array_map('strval', $productIds), $start, $end)
+                    ->map(fn ($row) => (object) [
+                        'product_id' => $row->product_id,
+                        'customer_name' => 'Coffee',
+                        'sale_date' => $row->day,
+                        'total_units' => $row->units,
+                    ])
+            );
     }
 
     /**

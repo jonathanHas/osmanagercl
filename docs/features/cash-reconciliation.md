@@ -12,6 +12,8 @@ in as float, and the rest goes in a sealed bag for the manager to verify and lod
 | Shop tablet | `/shop/till-count` (`shop.till-count`, Home tile **Till count**) | anyone with `cash_reconciliation.create` (employees, managers, admins) |
 | Office | `/cash-reconciliation` (`cash-reconciliation.index`) | `cash_reconciliation.view`; same form plus history, legacy re-import and CSV export |
 
+A red notice above the form means the close is on the [Till Close Check](./till-close-check.md) list (for example two days in one close), so the till total is not one day's sales.
+
 Both render the same Blade partial (`resources/views/shop/partials/till-count.blade.php`)
 driven by one Alpine module (`resources/js/shop/till-count.js`, registered as
 `shopTillCount`). The office page embeds it inside `<div class="shop shop--embed">` and

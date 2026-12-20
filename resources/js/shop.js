@@ -11,6 +11,7 @@
 import christmasFavourites from './shop/christmas-favourites';
 import christmasOrder from './shop/christmas-order';
 import christmasTotals from './shop/christmas-totals';
+import coffeeStock from './shop/coffee-stock';
 import deliveryScan from './shop/delivery-scan';
 import deliverySummary from './shop/delivery-summary';
 import dynamisPricing from './shop/dynamis-pricing';
@@ -60,4 +61,5 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('shopChristmasOrder', christmasOrder);
     Alpine.data('shopChristmasTotals', christmasTotals);
     Alpine.data('shopChristmasFavourites', christmasFavourites);
+    Alpine.data('shopCoffeeStock', coffeeStock);
 });

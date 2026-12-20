@@ -366,6 +366,20 @@ class RolesAndPermissionsSeeder extends Seeder
                 'description' => 'Can take a ticket pinned at a till off the pinned list, keeping it in OS Manager, and put a kept ticket back on the till',
                 'module' => 'Till',
             ],
+
+            // Coffee stock (see 2026_12_20_000001_create_coffee_stock_tables)
+            [
+                'name' => 'coffee_stock.use',
+                'display_name' => 'Note stock taken for the coffee bar',
+                'description' => 'Can record products taken from the shop for the coffee bar, undo a record made today, and correct the count of a product on the coffee list',
+                'module' => 'Coffee Stock',
+            ],
+            [
+                'name' => 'coffee_stock.manage',
+                'display_name' => 'Choose the coffee stock products',
+                'description' => 'Can add products to the coffee stock list and take them off it',
+                'module' => 'Coffee Stock',
+            ],
         ];
 
         // Create all permissions
@@ -396,6 +410,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'till.use',
             'till.pins.view',
             'till.pins.store',
+            'coffee_stock.use',
             // Employees hold this on the live database (granted by the cash
             // reconciliation migration); a fresh install needs it here too.
             'till_review.view',
@@ -428,6 +443,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'orders.manage',
             'invoices.manage',
             'kitchen.manage',
+            'coffee_stock.manage',
         ]);
 
         foreach ($managerPermissions as $permission) {

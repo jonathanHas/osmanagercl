@@ -143,6 +143,20 @@ Route::middleware('auth')->group(function () {
             Route::get('/fv/pricing/{delivery}', [\App\Http\Controllers\Shop\DynamisPricingController::class, 'show'])->name('fv.pricing.show');
         });
 
+        // Coffee stock: note what the coffee bar takes off the shelves; the list
+        // of products is the managers' to choose.
+        Route::middleware('permission:coffee_stock.use')->prefix('coffee-stock')->name('coffee-stock.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Shop\CoffeeStockController::class, 'index'])->name('index');
+            Route::get('/state', [\App\Http\Controllers\Shop\CoffeeStockController::class, 'state'])->name('state');
+            Route::post('/take', [\App\Http\Controllers\Shop\CoffeeStockController::class, 'take'])->name('take');
+            Route::post('/movements/{movement}/undo', [\App\Http\Controllers\Shop\CoffeeStockController::class, 'undo'])->name('undo');
+            Route::post('/count', [\App\Http\Controllers\Shop\CoffeeStockController::class, 'count'])->name('count');
+            Route::middleware('permission:coffee_stock.manage')->group(function () {
+                Route::post('/products', [\App\Http\Controllers\Shop\CoffeeStockController::class, 'addProduct'])->name('products.add');
+                Route::delete('/products/{productId}', [\App\Http\Controllers\Shop\CoffeeStockController::class, 'removeProduct'])->name('products.remove');
+            });
+        });
+
         // The Till section: build a basket and send it to the till's pinned
         // tickets, and see everything pinned there.
         Route::middleware('permission:till.use')->prefix('till')->name('till.')->group(function () {
@@ -282,6 +296,15 @@ Route::middleware('auth')->group(function () {
     Route::post('/tools/ai-diagnostics/settings', [\App\Http\Controllers\AiDiagnosticsController::class, 'saveSettings'])->middleware('role:admin')->name('tools.ai-diagnostics.settings');
     Route::get('/tools/udea-pallet-volumes', [\App\Http\Controllers\UdeaPalletVolumeController::class, 'index'])->middleware('role:admin')->name('tools.udea-pallet-volumes');
     Route::post('/tools/udea-pallet-volumes/sync', [\App\Http\Controllers\UdeaPalletVolumeController::class, 'sync'])->middleware('role:admin')->name('tools.udea-pallet-volumes.sync');
+
+    // Till close check: till closes that went wrong (two days in one close, sales
+    // on a finished close) and the fix for each. Admin only; it writes to the till.
+    Route::middleware('role:admin')->prefix('tools/till-close-check')->group(function () {
+        Route::get('/', [\App\Http\Controllers\TillCloseCheckController::class, 'index'])->name('tools.till-close-check');
+        Route::post('/apply', [\App\Http\Controllers\TillCloseCheckController::class, 'apply'])->name('tools.till-close-check.apply');
+        Route::post('/checked', [\App\Http\Controllers\TillCloseCheckController::class, 'check'])->name('tools.till-close-check.checked');
+        Route::post('/fixes/{fix}/undo', [\App\Http\Controllers\TillCloseCheckController::class, 'undo'])->name('tools.till-close-check.undo');
+    });
 
     // Product AJAX API routes (for real-time validation)
     Route::middleware('permission:products.view')->group(function () {

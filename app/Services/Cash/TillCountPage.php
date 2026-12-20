@@ -19,6 +19,7 @@ class TillCountPage
         private readonly TillCountService $service,
         private readonly IdentityVerifier $verifier,
         private readonly CountIdentity $identity,
+        private readonly TillCloseCheckService $closeCheck,
     ) {}
 
     /**
@@ -54,6 +55,8 @@ class TillCountPage
             'state' => $state,
             'statuses' => $statuses,
             'open' => $open,
+            // Set while this close is on the Till close check list (two days in one close and the like).
+            'closeWarning' => $till ? $this->closeCheck->warningFor($till, $session) : null,
             'adjacent' => $till ? $this->service->adjacentDates($till, $date) : ['prev' => null, 'next' => null],
             'people' => $this->verifier->people($request),
             'identity' => $counter ? [

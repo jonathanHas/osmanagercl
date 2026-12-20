@@ -9,7 +9,22 @@
 @php
     $navRoute = $navRoute ?? 'shop.till-count';
     $doneUrl = $doneUrl ?? route('shop.home');
+    $closeWarning = $closeWarning ?? null;
 @endphp
+
+@if ($closeWarning)
+    {{-- This close is on the Till close check list: the till total is not one day's sales. --}}
+    <div class="shop-notice shop-notice--bad shop-notice--block" role="alert">
+        <x-shop.icon name="alert" />
+        <div>
+            <strong>{{ $closeWarning['title'] }}</strong>
+            {{ $closeWarning['text'] }}
+            @if (auth()->user()?->isAdmin())
+                <a href="{{ route('tools.till-close-check') }}">Open Till close check</a>
+            @endif
+        </div>
+    </div>
+@endif
 
 <section class="shop-stack shop-stack--tight">
     <div class="shop-between">
