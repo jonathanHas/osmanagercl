@@ -149,9 +149,13 @@ export default (catalogue = [], seed = [], categorySections = {}, sectionLabels 
         return this.lines.filter((row) => row.section === section).length;
     },
 
-    /** A wide page, so "apple" reaches the juice past every variety of apple. */
+    /**
+     * A wide page, so "apple" reaches the juice past every variety of apple.
+     * `or_till` keeps till buttons that are not marked as stocked (much of the
+     * fruit and veg) and lists till buttons first.
+     */
     searchParams(q) {
-        return { q, per_page: 50 };
+        return { q, per_page: 50, or_till: 1 };
     },
 
     /**

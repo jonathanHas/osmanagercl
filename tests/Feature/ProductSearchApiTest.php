@@ -82,6 +82,34 @@ class ProductSearchApiTest extends TestCase
         $this->assertFalse($unstocked['is_stocked']);
     }
 
+    public function test_or_till_keeps_unstocked_till_buttons_and_lists_them_first(): void
+    {
+        $pos = \Illuminate\Support\Facades\Schema::connection('pos');
+        $pos->dropIfExists('PRODUCTS_CAT');
+        $pos->create('PRODUCTS_CAT', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->string('PRODUCT')->primary();
+            $table->integer('CATORDER')->nullable();
+        });
+
+        try {
+            // P3 "Milk Chocolate Bar" is not stocked, but it is a till button.
+            \Illuminate\Support\Facades\DB::connection('pos')->table('PRODUCTS_CAT')->insert(['PRODUCT' => $this->ids['P3']]);
+
+            $response = $this->search(['q' => 'milk', 'or_till' => 1])->assertOk();
+
+            $this->assertSame([$this->ids['P3'], $this->ids['P1']], $this->idsOf($response));
+            $this->assertTrue($response->json('data.0.on_till'));
+            $this->assertFalse($response->json('data.0.is_stocked'));
+            $this->assertFalse($response->json('data.1.on_till'));
+            $this->assertTrue($response->json('data.1.is_stocked'));
+
+            // Unstocked and not on the till: still left out.
+            $this->assertSame([], $this->idsOf($this->search(['q' => 'delisted', 'or_till' => 1])->assertOk()));
+        } finally {
+            $pos->dropIfExists('PRODUCTS_CAT');
+        }
+    }
+
     public function test_supplier_code_matches(): void
     {
         $response = $this->search(['q' => '6001397'])->assertOk();

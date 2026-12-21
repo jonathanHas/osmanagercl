@@ -163,9 +163,25 @@ class ProductSearchService
             ->select(self::SELECT_COLUMNS)
             ->addSelect(DB::raw(self::HAS_IMAGE_EXPRESSION));
 
-        if ($criteria->stocked) {
+        $tillIds = $criteria->orTill ? ProductsCat::query()->pluck('PRODUCT')->all() : [];
+
+        if ($criteria->stocked && $criteria->orTill) {
+            // Stocked or a till button. A LEFT JOIN on stocking cannot use an
+            // index (9 s on a one-letter search), so both sides are plucked
+            // lists (~50 ms).
+            $stockedCodes = Stocking::query()->pluck('Barcode')->all();
+            $query->where(fn (Builder $q) => $q
+                ->whereIn('PRODUCTS.CODE', $stockedCodes ?: [''])
+                ->orWhereIn('PRODUCTS.ID', $tillIds ?: ['']));
+        } elseif ($criteria->stocked) {
             // Plain JOIN: the only stocked filter that can use an index (see class docblock).
             $query->join('stocking', 'stocking.Barcode', '=', 'PRODUCTS.CODE');
+        }
+
+        if ($tillIds !== []) {
+            // Till buttons first, so a page limit cannot push them out of reach.
+            $marks = implode(',', array_fill(0, count($tillIds), '?'));
+            $query->orderByRaw("(CASE WHEN PRODUCTS.ID IN ({$marks}) THEN 0 ELSE 1 END)", $tillIds);
         }
 
         if ($criteria->categoryId !== null && $criteria->categoryId !== '') {
@@ -381,13 +397,13 @@ class ProductSearchService
 
         $codes = array_values(array_unique(array_filter(array_map(fn (Product $p) => $p->CODE, $products))));
 
-        $stockedCodes = $criteria->stocked
+        $stockedCodes = $criteria->stocked && ! $criteria->orTill
             ? array_fill_keys($codes, true)
             : array_fill_keys(Stocking::query()->whereIn('Barcode', $codes)->pluck('Barcode')->all(), true);
 
         $imageCache = $this->loadSupplierImageCache($products);
 
-        $onTill = $criteria->withTill
+        $onTill = $criteria->withTill || $criteria->orTill
             ? ProductsCat::whereIn('PRODUCT', array_map(fn (Product $p) => $p->ID, $products))->pluck('PRODUCT')->flip()
             : null;
 

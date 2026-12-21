@@ -31,6 +31,11 @@ final readonly class ProductSearchCriteria
         public bool $withTill = false,
         /** Add `incoming` (quantities on un-received delivery dockets) to each result; one extra query. */
         public bool $withIncoming = false,
+        /**
+         * With `stocked` on, also keep till buttons that are not marked as
+         * stocked, and list till buttons first. Sets `on_till` like `withTill`.
+         */
+        public bool $orTill = false,
     ) {
         $this->q = trim((string) $q);
         $this->page = max(1, $page);

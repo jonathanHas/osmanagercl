@@ -112,6 +112,7 @@ Ekoplaza `/small/` CDN image, which is larger than 40 px but not full resolution
 | `q` | string ≤100 | `""` (browse listing ordered by name) |
 | `stocked` | `0/1/true/false` | `1` |
 | `with_till` | `0/1/true/false` | `0`; when on, each item's `on_till` is true/false (is a till button, `PRODUCTS_CAT`) instead of `null`; one extra POS query |
+| `or_till` | `0/1/true/false` | `0`; with `stocked` on, also returns till buttons (`PRODUCTS_CAT`) that have no `stocking` row, lists till buttons first, and fills `on_till` and a true `is_stocked`. Much of the fruit and veg is on the till but not marked as stocked. Uses two plucked lists (`stocking` barcodes, till product IDs) in `WHERE IN`; a `LEFT JOIN stocking` took 9 s on a one-letter search. Used by the Christmas order and hamper form |
 | `with_incoming` | `0/1/true/false` | `0`; when on, each item's `incoming` holds what is on delivery dockets not yet received (see below), or `null` when nothing is due; one extra query on the app database |
 | `supplier_id`, `category_id` | string | — |
 | `exclude` | comma-separated product IDs (≤200) | — |

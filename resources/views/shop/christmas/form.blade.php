@@ -265,6 +265,7 @@
                                             <span class="shop-row__title" x-text="p.name"></span>
                                             <span class="shop-row__meta shop-code" x-text="p.code"></span>
                                         </div>
+                                        <span class="shop-pill shop-pill--ok" x-show="p.on_till">On till</span>
                                         @if ($hamper)
                                             <span class="shop-row__qty" x-show="p.price_with_vat" x-text="money(p.price_with_vat ?? 0)"></span>
                                         @endif

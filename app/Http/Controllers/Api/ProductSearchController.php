@@ -22,6 +22,7 @@ class ProductSearchController extends Controller
             'stocked' => ['nullable', 'boolean'],
             'with_till' => ['nullable', 'boolean'],
             'with_incoming' => ['nullable', 'boolean'],
+            'or_till' => ['nullable', 'boolean'],
             'supplier_id' => ['nullable', 'string', 'max:50'],
             'category_id' => ['nullable', 'string', 'max:50'],
             'exclude' => ['nullable', 'string', 'max:8000'],
@@ -41,6 +42,7 @@ class ProductSearchController extends Controller
             perPage: (int) ($validated['per_page'] ?? 20),
             withTill: $request->boolean('with_till'),
             withIncoming: $request->boolean('with_incoming'),
+            orTill: $request->boolean('or_till'),
         );
 
         return response()->json($search->search($criteria));
