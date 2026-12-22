@@ -141,6 +141,18 @@ Supplier-agnostic order generation based on historical sales data for all F&V pr
 - Data Source: `sales_daily_summary` table (pre-aggregated for performance)
 
 ### 9. Sales Analytics & Performance (Enhanced 2025! 🚀)
+
+**Rebuilt 2026-12-22: the page now runs up to the last sale at the till.** What follows this block describes the 2025 page and is kept for history; where the two differ, this block is right.
+
+- **Where the figures come from** (`App\Services\FruitVegSalesService`): finished days are read from `sales_daily_summary`; today, and any recent day the import has not settled, is read straight from the till's ticket lines on the same basis as `SalesImportService` (Kitchen / Coffee transfers left out, refunds taken off, revenue net of VAT). A day is counted from one source only.
+- **Settled days**: a day is settled once a completed `daily` row in `sales_import_log` covers it and finished on a later day. The 20:00 same-day import leaves a partial row for today, so it does not settle its day. `liveFrom()` returns the first unsettled day, never more than `MAX_LIVE_DAYS` (7) back, so a missed morning import shows as live figures, not as a gap.
+- **Default period**: the last 30 days ending today. Presets (Today, Yesterday, Last 7 days, Last 30 days, This week, This month, Last month), arrows that step by the length of the period, and date boxes that stop at today.
+- **Today so far**: revenue, units, products and till lines up to now, beside the same weekday last week up to the same time and over its whole day.
+- **Refresh**: every minute while the period includes today and the tab is on screen, and on the Refresh button. A page left open on a preset moves on to the new day by itself. Open product rows and the table page are kept.
+- **Chart**: one bar per day (zero on days with no sales); today's bar is lighter and its units line dashed.
+- **Products table**: every product sold in the period (the old page stopped at 50), under its current till name, with a Today column when the period is longer than one day. Search and sorting are done in the browser; **Export CSV** saves what the table shows.
+- **Endpoints**: `GET /fruit-veg/sales/data` and `GET /fruit-veg/sales/product/{code}/daily`, both taking `start_date` and `end_date` (`Y-m-d`). Tests: `tests/Feature/FruitVegSalesLiveTest.php`.
+
 - **Blazing-Fast Sales Dashboard**: Revolutionary performance improvement with 100x+ speed increase
 - **Sub-Second Queries**: Complete F&V sales analytics in under 20ms (previously 30+ seconds)
 - **Real-time Statistics**: Instant F&V sales summaries with category breakdowns

@@ -41,6 +41,60 @@ class OptimizedSalesRepository
     }
 
     /**
+     * Summarised F&V sales per product for the F&V sales page, both days included.
+     *
+     * One row per product_id (see getFruitVegOrderTotals for why). The stored name, code
+     * and category are returned only as a fallback for a product since deleted from the till.
+     */
+    public function getFruitVegProductTotals(Carbon $startDate, Carbon $endDate): Collection
+    {
+        return $this->fruitVegBetween($startDate, $endDate)
+            ->selectRaw('
+                product_id,
+                MAX(product_code) as product_code,
+                MAX(product_name) as product_name,
+                MAX(category_id) as category_id,
+                SUM(total_units) as total_units,
+                SUM(total_revenue) as total_revenue,
+                SUM(transaction_count) as line_count
+            ')
+            ->groupBy('product_id')
+            ->toBase()
+            ->get();
+    }
+
+    /**
+     * Summarised F&V sales per day, both days included; one product's when $productId is given.
+     */
+    public function getFruitVegDayTotals(Carbon $startDate, Carbon $endDate, ?string $productId = null): Collection
+    {
+        return $this->fruitVegBetween($startDate, $endDate)
+            ->when($productId !== null, fn ($query) => $query->where('product_id', $productId))
+            ->selectRaw('
+                sale_date,
+                SUM(total_units) as daily_units,
+                SUM(total_revenue) as daily_revenue,
+                SUM(transaction_count) as line_count,
+                COUNT(DISTINCT product_id) as products_sold
+            ')
+            ->groupBy('sale_date')
+            ->orderBy('sale_date')
+            ->toBase()
+            ->get();
+    }
+
+    /**
+     * Half-open date range, so it reads the same whether sale_date is stored as a date
+     * (MySQL) or a date-time string (SQLite tests), and can use the sale_date index.
+     */
+    private function fruitVegBetween(Carbon $startDate, Carbon $endDate)
+    {
+        return SalesDailySummary::fruitVeg()
+            ->where('sale_date', '>=', $startDate->format('Y-m-d'))
+            ->where('sale_date', '<', $endDate->copy()->addDay()->format('Y-m-d'));
+    }
+
+    /**
      * Get aggregated ALL STORE sales statistics - instant response
      */
     public function getAllSalesStats(Carbon $startDate, Carbon $endDate): array

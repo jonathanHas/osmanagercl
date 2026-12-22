@@ -15,6 +15,7 @@ use App\Repositories\OptimizedSalesRepository;
 use App\Services\ChristmasSalesService;
 use App\Services\DynamisOrderHistoryService;
 use App\Services\FruitVegPriceService;
+use App\Services\FruitVegSalesService;
 use App\Services\ProductThumbnailService;
 use App\Services\SalesDataSyncService;
 use App\Services\TillVisibilityService;
@@ -1205,389 +1206,57 @@ class FruitVegController extends Controller
     }
 
     /**
-     * Display the F&V sales page.
+     * Display the F&V sales page. The figures arrive from getSalesData().
      */
     public function sales(Request $request)
     {
-        // Smart default dates: use the most recent period with sales data
-        if (! $request->get('start_date') && ! $request->get('end_date')) {
-            // Find the latest sales date and default to last 30 days from that point
-            $latestSaleDate = DB::table('sales_daily_summary')
-                ->whereIn('category_id', ['SUB1', 'SUB2', 'SUB3'])
-                ->max('sale_date');
+        [$startDate, $endDate] = $this->salesPeriod($request);
 
-            if ($latestSaleDate) {
-                $endDate = Carbon::parse($latestSaleDate)->endOfDay();
-                $startDate = $endDate->copy()->subDays(29)->startOfDay();
-            } else {
-                // Fallback to known good dates if no data found
-                $startDate = Carbon::parse('2025-07-01')->startOfDay();
-                $endDate = Carbon::parse('2025-07-17')->endOfDay();
-            }
-        } else {
-            $startDate = $request->get('start_date')
-                ? Carbon::parse($request->get('start_date'))
-                : Carbon::now()->subDays(29)->startOfDay();
-
-            $endDate = $request->get('end_date')
-                ? Carbon::parse($request->get('end_date'))
-                : Carbon::now()->endOfDay();
-        }
-
-        // Load initial daily sales data for chart rendering
-        try {
-            $dailySalesData = $this->optimizedSalesRepository->getFruitVegDailySales($startDate, $endDate);
-
-            // If no aggregated data, use live queries
-            if ($dailySalesData->isEmpty()) {
-                $dailySalesData = $this->getLiveFruitVegDailySales($startDate, $endDate);
-            }
-
-            $dailySales = $dailySalesData;
-        } catch (\Exception $e) {
-            \Log::error('Error loading initial daily sales data', ['error' => $e->getMessage()]);
-            $dailySales = collect([]);
-        }
-
-        // Load minimal stats for display
-        $stats = [
-            'total_units' => 0,
-            'total_revenue' => 0,
-            'unique_products' => 0,
-            'total_transactions' => 0,
-            'category_breakdown' => [],
-        ];
-
-        // Don't load heavy product data on initial load - only daily sales for chart
-        $initialSalesData = [];
-
-        return view('fruit-veg.sales', compact(
-            'stats',
-            'dailySales',
-            'startDate',
-            'endDate',
-            'initialSalesData'
-        ));
+        return view('fruit-veg.sales', [
+            'startDate' => $startDate,
+            'endDate' => $endDate,
+            'today' => Carbon::today(),
+        ]);
     }
 
     /**
-     * Get sales data for AJAX requests - NOW BLAZING FAST! 🚀
+     * F&V sales for a period, up to the last sale at the till (see FruitVegSalesService).
      */
-    public function getSalesData(Request $request)
+    public function getSalesData(Request $request, FruitVegSalesService $sales): JsonResponse
     {
-        // Use smart defaults matching the sales() method
-        if (! $request->get('start_date') && ! $request->get('end_date')) {
-            $latestSaleDate = DB::table('sales_daily_summary')
-                ->whereIn('category_id', ['SUB1', 'SUB2', 'SUB3'])
-                ->max('sale_date');
-
-            if ($latestSaleDate) {
-                $endDate = Carbon::parse($latestSaleDate)->endOfDay();
-                $startDate = $endDate->copy()->subDays(29)->startOfDay();
-            } else {
-                $startDate = Carbon::parse('2025-07-01')->startOfDay();
-                $endDate = Carbon::parse('2025-07-17')->endOfDay();
-            }
-        } else {
-            $startDate = $request->get('start_date')
-                ? Carbon::parse($request->get('start_date'))
-                : Carbon::parse('2025-07-01')->startOfDay();
-
-            $endDate = $request->get('end_date')
-                ? Carbon::parse($request->get('end_date'))
-                : Carbon::parse('2025-07-17')->endOfDay();
-        }
-
-        $search = $request->get('search', '');
-        $limit = $request->get('limit', 50);
-
-        \Log::info('🚀 OPTIMIZED Sales data request', [
-            'start_date' => $startDate->toDateString(),
-            'end_date' => $endDate->toDateString(),
-            'search' => $search,
-            'limit' => $limit,
-        ]);
-
-        $startTime = microtime(true);
+        [$startDate, $endDate] = $this->salesPeriod($request);
 
         try {
-            // 🚀 USE BLAZING-FAST OPTIMIZED REPOSITORY (sub-second queries!)
-            $stats = $this->optimizedSalesRepository->getFruitVegSalesStats($startDate, $endDate);
-            $dailySales = $this->optimizedSalesRepository->getFruitVegDailySales($startDate, $endDate);
-            $topProducts = $this->optimizedSalesRepository->getTopFruitVegProducts($startDate, $endDate, $limit);
-
-            // 🔄 FALLBACK: If no aggregated data, use live POS queries (for recent dates)
-            if ($dailySales->isEmpty()) {
-                \Log::info('📊 No aggregated data found, falling back to live POS queries', [
-                    'start_date' => $startDate->format('Y-m-d'),
-                    'end_date' => $endDate->format('Y-m-d'),
-                ]);
-
-                // Use direct POS database queries (TICKETLINES/RECEIPTS instead of STOCKDIARY)
-                $stats = $this->getLiveFruitVegStats($startDate, $endDate);
-                $dailySales = $this->getLiveFruitVegDailySales($startDate, $endDate);
-                $topProducts = $this->getLiveFruitVegTopProducts($startDate, $endDate, $limit);
-            }
-
-            // Apply search filter if provided (on pre-aggregated data)
-            if ($search) {
-                $allSales = $this->optimizedSalesRepository->getFruitVegSalesByDateRange($startDate, $endDate);
-
-                $productSales = $allSales->filter(function ($sale) use ($search) {
-                    return stripos($sale->product_name, $search) !== false ||
-                           stripos($sale->product_code, $search) !== false;
-                })
-                    ->groupBy('product_id')
-                    ->map(function ($productGroup) {
-                        $firstItem = $productGroup->first();
-                        $totalUnits = $productGroup->sum('total_units');
-                        $totalRevenue = $productGroup->sum('total_revenue');
-
-                        return [
-                            'product_id' => $firstItem->product_id,
-                            'product_name' => $firstItem->product_name,
-                            'product_code' => $firstItem->product_code,
-                            'category' => $firstItem->category_id,
-                            'category_name' => match ($firstItem->category_id) {
-                                'SUB1' => 'Fruits',
-                                'SUB2' => 'Vegetables',
-                                'SUB3' => 'Veg Barcoded',
-                                default => 'Other'
-                            },
-                            'total_units' => (float) $totalUnits,
-                            'total_revenue' => (float) $totalRevenue,
-                            'avg_price' => $totalUnits > 0 ? $totalRevenue / $totalUnits : 0,
-                        ];
-                    })
-                    ->sortByDesc('total_units')
-                    ->take($limit)
-                    ->values();
-            } else {
-                // Use top products directly (already optimized)
-                $productSales = $topProducts->map(function ($product) {
-                    return [
-                        'product_id' => $product->product_id,
-                        'product_name' => $product->product_name,
-                        'product_code' => $product->product_code,
-                        'category' => $product->category_id,
-                        'category_name' => match ($product->category_id) {
-                            'SUB1' => 'Fruits',
-                            'SUB2' => 'Vegetables',
-                            'SUB3' => 'Veg Barcoded',
-                            default => 'Other'
-                        },
-                        'total_units' => (float) $product->total_units,
-                        'total_revenue' => (float) $product->total_revenue,
-                        'avg_price' => (float) $product->avg_price,
-                    ];
-                });
-            }
-
-            $executionTime = microtime(true) - $startTime;
-
-            \Log::info('🎉 OPTIMIZED Sales data response', [
-                'execution_time_ms' => round($executionTime * 1000, 2),
-                'product_sales_count' => $productSales->count(),
-                'stats_units' => $stats['total_units'],
-                'daily_sales_count' => $dailySales->count(),
-                'performance_gain' => 'Previously took 5-30 seconds, now sub-second!',
-            ]);
-
-            return response()->json([
-                'sales' => $productSales,
-                'stats' => $stats,
-                'daily_sales' => $dailySales,
-                'date_range' => [
-                    'start' => $startDate->format('Y-m-d'),
-                    'end' => $endDate->format('Y-m-d'),
-                    'days' => $startDate->diffInDays($endDate) + 1,
-                ],
-                'performance_info' => [
-                    'execution_time_ms' => round($executionTime * 1000, 2),
-                    'data_source' => 'optimized_pre_aggregated',
-                    'performance_improvement' => '100x+ faster than previous implementation',
-                ],
-            ]);
-
-        } catch (\Exception $e) {
-            \Log::error('❌ Error getting optimized sales data', [
+            return response()->json($sales->report($startDate, $endDate));
+        } catch (\Throwable $e) {
+            \Log::error('F&V sales data failed', [
                 'error' => $e->getMessage(),
                 'start_date' => $startDate->toDateString(),
                 'end_date' => $endDate->toDateString(),
             ]);
 
-            return response()->json(['error' => 'Database error: '.$e->getMessage()], 500);
+            return response()->json(['error' => 'The sales figures could not be loaded.'], 500);
         }
     }
 
     /**
-     * Get live F&V stats from POS database using TICKETLINES/RECEIPTS
+     * Daily sales for one product over a period, today included.
      */
-    private function getLiveFruitVegStats(Carbon $startDate, Carbon $endDate): array
-    {
-        $stats = DB::connection('pos')
-            ->table('TICKETLINES as tl')
-            ->join('RECEIPTS as r', 'tl.TICKET', '=', 'r.ID')
-            ->join('PRODUCTS as p', 'tl.PRODUCT', '=', 'p.ID')
-            ->whereBetween('r.DATENEW', [$startDate, $endDate])
-            ->whereIn('p.CATEGORY', ['SUB1', 'SUB2', 'SUB3'])
-            ->selectRaw('
-                SUM(tl.UNITS) as total_units,
-                SUM(tl.UNITS * tl.PRICE) as total_revenue,
-                COUNT(DISTINCT tl.PRODUCT) as unique_products,
-                COUNT(DISTINCT r.ID) as total_transactions
-            ')
-            ->first();
-
-        $categoryBreakdown = DB::connection('pos')
-            ->table('TICKETLINES as tl')
-            ->join('RECEIPTS as r', 'tl.TICKET', '=', 'r.ID')
-            ->join('PRODUCTS as p', 'tl.PRODUCT', '=', 'p.ID')
-            ->whereBetween('r.DATENEW', [$startDate, $endDate])
-            ->whereIn('p.CATEGORY', ['SUB1', 'SUB2', 'SUB3'])
-            ->selectRaw('
-                p.CATEGORY as category_id,
-                SUM(tl.UNITS) as category_units,
-                SUM(tl.UNITS * tl.PRICE) as category_revenue
-            ')
-            ->groupBy('p.CATEGORY')
-            ->get()
-            ->mapWithKeys(function ($item) {
-                $categoryName = match ($item->category_id) {
-                    'SUB1' => 'Fruits',
-                    'SUB2' => 'Vegetables',
-                    'SUB3' => 'Veg Barcoded',
-                    default => 'Other'
-                };
-
-                return [$categoryName => [
-                    'units' => (float) $item->category_units,
-                    'revenue' => (float) $item->category_revenue,
-                ]];
-            });
-
-        return [
-            'total_units' => (float) ($stats->total_units ?? 0),
-            'total_revenue' => (float) ($stats->total_revenue ?? 0),
-            'unique_products' => (int) ($stats->unique_products ?? 0),
-            'total_transactions' => (int) ($stats->total_transactions ?? 0),
-            'category_breakdown' => $categoryBreakdown,
-        ];
-    }
-
-    /**
-     * Get live F&V daily sales from POS database using TICKETLINES/RECEIPTS
-     */
-    private function getLiveFruitVegDailySales(Carbon $startDate, Carbon $endDate)
-    {
-        return DB::connection('pos')
-            ->table('TICKETLINES as tl')
-            ->join('RECEIPTS as r', 'tl.TICKET', '=', 'r.ID')
-            ->join('PRODUCTS as p', 'tl.PRODUCT', '=', 'p.ID')
-            ->whereBetween('r.DATENEW', [$startDate, $endDate])
-            ->whereIn('p.CATEGORY', ['SUB1', 'SUB2', 'SUB3'])
-            ->selectRaw('
-                DATE(r.DATENEW) as sale_date,
-                SUM(tl.UNITS) as daily_units,
-                SUM(tl.UNITS * tl.PRICE) as daily_revenue,
-                COUNT(DISTINCT tl.PRODUCT) as products_sold
-            ')
-            ->groupBy('sale_date')
-            ->orderBy('sale_date', 'asc')
-            ->get();
-    }
-
-    /**
-     * Get live F&V top products from POS database using TICKETLINES/RECEIPTS
-     */
-    private function getLiveFruitVegTopProducts(Carbon $startDate, Carbon $endDate, int $limit)
-    {
-        return DB::connection('pos')
-            ->table('TICKETLINES as tl')
-            ->join('RECEIPTS as r', 'tl.TICKET', '=', 'r.ID')
-            ->join('PRODUCTS as p', 'tl.PRODUCT', '=', 'p.ID')
-            ->whereBetween('r.DATENEW', [$startDate, $endDate])
-            ->whereIn('p.CATEGORY', ['SUB1', 'SUB2', 'SUB3'])
-            ->selectRaw('
-                p.ID as product_id,
-                p.CODE as product_code,
-                p.NAME as product_name,
-                p.CATEGORY as category_id,
-                SUM(tl.UNITS) as total_units,
-                SUM(tl.UNITS * tl.PRICE) as total_revenue,
-                AVG(tl.PRICE) as avg_price
-            ')
-            ->groupBy('p.ID', 'p.CODE', 'p.NAME', 'p.CATEGORY')
-            ->orderByDesc('total_units')
-            ->limit($limit)
-            ->get();
-    }
-
-    /**
-     * Get daily sales data for a specific product
-     */
-    public function getProductDailySales(Request $request, string $code)
+    public function getProductDailySales(Request $request, string $code, FruitVegSalesService $sales): JsonResponse
     {
         $product = Product::where('CODE', $code)->firstOrFail();
-
-        // Get date range from request or use current sales page range
-        $startDate = $request->get('start_date')
-            ? Carbon::parse($request->get('start_date'))
-            : Carbon::parse('2025-07-01')->startOfDay();
-
-        $endDate = $request->get('end_date')
-            ? Carbon::parse($request->get('end_date'))
-            : Carbon::parse('2025-07-17')->endOfDay();
+        [$startDate, $endDate] = $this->salesPeriod($request);
 
         try {
-            // Try optimized repository first
-            $dailySales = $this->optimizedSalesRepository->getProductDailySales($product->ID, $startDate, $endDate);
-
-            // If no optimized data, use live POS queries
-            if ($dailySales->isEmpty()) {
-                $dailySales = DB::connection('pos')
-                    ->table('TICKETLINES as tl')
-                    ->join('RECEIPTS as r', 'tl.TICKET', '=', 'r.ID')
-                    ->join('PRODUCTS as p', 'tl.PRODUCT', '=', 'p.ID')
-                    ->where('p.CODE', $code)
-                    ->whereBetween('r.DATENEW', [$startDate, $endDate])
-                    ->selectRaw('
-                        DATE(r.DATENEW) as sale_date,
-                        SUM(tl.UNITS) as daily_units,
-                        SUM(tl.UNITS * tl.PRICE) as daily_revenue,
-                        AVG(tl.PRICE) as avg_price,
-                        COUNT(DISTINCT r.ID) as transactions
-                    ')
-                    ->groupBy('sale_date')
-                    ->orderBy('sale_date', 'asc')
-                    ->get();
-            }
-
-            // Calculate totals
-            $totalUnits = $dailySales->sum('daily_units');
-            $totalRevenue = $dailySales->sum('daily_revenue');
-
             return response()->json([
                 'success' => true,
                 'product' => [
                     'code' => $product->CODE,
                     'name' => $product->NAME,
                 ],
-                'daily_sales' => $dailySales,
-                'summary' => [
-                    'total_units' => (float) $totalUnits,
-                    'total_revenue' => (float) $totalRevenue,
-                    'days_with_sales' => $dailySales->count(),
-                    'avg_daily_units' => $dailySales->count() > 0 ? $totalUnits / $dailySales->count() : 0,
-                ],
-                'date_range' => [
-                    'start' => $startDate->format('Y-m-d'),
-                    'end' => $endDate->format('Y-m-d'),
-                ],
-            ]);
-
-        } catch (\Exception $e) {
-            \Log::error('Error getting product daily sales', [
+            ] + $sales->productDaily($product, $startDate, $endDate));
+        } catch (\Throwable $e) {
+            \Log::error('F&V product daily sales failed', [
                 'product_code' => $code,
                 'error' => $e->getMessage(),
             ]);
@@ -1597,6 +1266,24 @@ class FruitVegController extends Controller
                 'error' => 'Failed to load daily sales data',
             ], 500);
         }
+    }
+
+    /**
+     * The period asked for on the sales page: the last 30 days up to today by default.
+     *
+     * @return array{0: Carbon, 1: Carbon}
+     */
+    private function salesPeriod(Request $request): array
+    {
+        $dates = $request->validate([
+            'start_date' => ['nullable', 'date_format:Y-m-d'],
+            'end_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $endDate = isset($dates['end_date']) ? Carbon::parse($dates['end_date']) : Carbon::today();
+        $startDate = isset($dates['start_date']) ? Carbon::parse($dates['start_date']) : $endDate->copy()->subDays(29);
+
+        return [$startDate->startOfDay(), $endDate->startOfDay()];
     }
 
     /**

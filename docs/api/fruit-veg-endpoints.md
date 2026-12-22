@@ -539,7 +539,7 @@ curl -X POST "/fruit-veg/prices/update" \
   -d '{"product_code": "F001", "new_price": 2.95}'
 
 # Get sales analytics data
-curl -X GET "/fruit-veg/sales/data?start_date=2025-06-01&end_date=2025-06-30&limit=50" \
+curl -X GET "/fruit-veg/sales/data?start_date=2025-06-01&end_date=2025-06-30" \
   -H "X-Requested-With: XMLHttpRequest" \
   -b "session_cookie=..."
 ```
@@ -549,27 +549,22 @@ curl -X GET "/fruit-veg/sales/data?start_date=2025-06-01&end_date=2025-06-30&lim
 ## Sales Analytics
 
 ### GET /sales
-**Description**: Display the F&V sales analytics dashboard with Daily Sales Overview chart
-
-**Features**:
-- Interactive date range selection with smart defaults
-- Real-time Chart.js visualization with dual-axis (revenue/units)
-- Euro (€) currency display throughout interface
-- Responsive design with mobile support
+**Description**: The F&V sales page. Figures run up to the last sale at the till (see [Fruit & Veg System](../features/fruit-veg-system.md), section 9).
 
 **View Parameters**:
-- `start_date` (optional) - Start date for analytics (defaults to July 1, 2025)
-- `end_date` (optional) - End date for analytics (defaults to July 17, 2025)
+- `start_date` (optional, `Y-m-d`) - defaults to 29 days before `end_date`
+- `end_date` (optional, `Y-m-d`) - defaults to today
 
 ### GET /sales/data
-**Description**: Get F&V sales data for AJAX requests (Powers the Daily Sales Overview chart)
+**Description**: F&V sales for a period: every product sold, headline figures, one row per day and today so far. Finished days come from `sales_daily_summary`, today from the till (`FruitVegSalesService::report`).
 
 **Query Parameters**:
-- `start_date` (optional, string) - Start date in Y-m-d format
-- `end_date` (optional, string) - End date in Y-m-d format  
-- `search` (optional, string) - Search term for product filtering
-- `limit` (optional, int) - Maximum number of products to return (default: 50)
-- `format` (optional, string) - Set to 'csv' for CSV export
+- `start_date` (optional, `Y-m-d`) - defaults to 29 days before `end_date`
+- `end_date` (optional, `Y-m-d`) - defaults to today; a later date is cut back to today
+
+A date in any other format is answered with 422. The old `search`, `limit` and `format` parameters are gone: the page searches and exports in the browser.
+
+Besides the fields in the example below, each product carries `today_units`, `today_revenue` and `lines`; each day carries `live` (read from the till) and `partial` (today); and the response has `live` (`includes_today`, `today`, `live_from`, `as_of`, `last_sale_at`) and `today` (`units`, `revenue`, `lines`, `products`, `last_sale_at`, `last_week` with the same weekday last week up to the same time and for its whole day). `sale_date` is a plain `Y-m-d` string and there is no `performance_info`.
 
 **Response** (JSON):
 ```json
