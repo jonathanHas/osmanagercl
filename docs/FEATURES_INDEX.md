@@ -194,6 +194,7 @@ Supplier-agnostic order generation based on historical sales data for all F&V pr
 - **Weekly Analytics**: Average and peak weekly sales with visual trend charts
 - **Interactive Review**: Editable quantities with same layout as main order system
 - **Client-Side Sorting**: Sort by sales volume or product name without page reload
+- **Product groups** (2026-12-23): hand-made groups such as *Apples*, with a total row under the group's products (totals kept per unit)
 - **Quick Access**: Available at `/fruit-veg/orders` from F&V dashboard
 
 📖 [F&V System Documentation](./features/fruit-veg-system.md#order-generation-system)

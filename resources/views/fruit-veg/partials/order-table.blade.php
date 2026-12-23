@@ -30,6 +30,10 @@
             // When this product was last on a Dynamis invoice (DynamisOrderHistoryService), or null
             $dynamis = $item['dynamis'] ?? null;
             $dynamisLast = $dynamis['last'] ?? null;
+            // Hand-made group ("Apples") and the unit the till sells in: the review page
+            // builds each group's total row from these (FruitVegGroupService)
+            $group = $item['group'] ?? null;
+            $unit = $item['unit'] ?? 'each';
             $dynamisUrl = null;
             if ($dynamisLast && auth()->user()?->hasAnyRole(['manager', 'admin'])) {
                 $dynamisUrl = $dynamisLast['has_pricing']
@@ -37,10 +41,20 @@
                     : route('deliveries.show', $dynamisLast['delivery_id']);
             }
         @endphp
-        <tr class="hover:bg-{{ $categoryColor }}-50 border-l-4 border-{{ $categoryColor }}-300" style="height: 160px;"
+        <tr class="fv-product-row hover:bg-{{ $categoryColor }}-50 border-l-4 border-{{ $categoryColor }}-300" style="height: 160px;"
+            data-product-id="{{ $product->ID ?? '' }}"
+            data-product-code="{{ $productCode }}"
+            data-unit="{{ $unit }}"
+            data-total-units="{{ $totalSales }}"
+            data-avg-weekly="{{ $avgWeekly }}"
+            data-group-id="{{ $group['id'] ?? '' }}"
+            data-group-name="{{ $group['name'] ?? '' }}"
             data-dynamis-last-days="{{ $dynamisLast ? $dynamisLast['days_ago'] : '' }}">
             <!-- Image -->
             <td class="px-4 py-3">
+                {{-- Shown while "Edit groups" is on --}}
+                <input type="checkbox" class="fv-group-pick hidden mb-2 h-5 w-5 rounded border-gray-400 text-indigo-600"
+                       aria-label="Select {{ $safeProductName }}">
                 <div class="w-10 h-10 rounded overflow-hidden bg-gray-100">
                     <img src="{{ route('fruit-veg.product-image', $productCode) }}"
                          alt="{{ $safeProductName }}"
@@ -123,7 +137,7 @@
                         <div class="mt-1 text-xl font-bold text-purple-700">
                             {{ number_format($suggestedQty, 0) }}
                         </div>
-                        <div class="text-xs text-gray-500">units</div>
+                        <div class="text-xs text-gray-500">{{ $unit }}</div>
                     </div>
                     <div class="flex items-center justify-center gap-1">
                         <button class="qty-decrease w-8 h-8 bg-red-100 hover:bg-red-200 text-red-700 rounded font-bold"

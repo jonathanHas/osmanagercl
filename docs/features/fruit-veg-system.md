@@ -119,7 +119,11 @@ Supplier-agnostic order generation based on historical sales data for all F&V pr
 - **Dynamis history** (2026-12-04): a product that has been on a Dynamis invoice shows an amber bar on its graph in each week it was delivered and a caption under the graph, `Dynamis 9 Nov (3 weeks ago) · 2 boxes · 10 kg`, linking to that invoice's pricing page (managers and admins; plain text otherwise). Rows with no Dynamis history show nothing. See [Dynamis Invoice Pricing](./dynamis-pricing.md#on-the-fv-order-review)
 - **Editable Quantities**: +/- buttons and input field to adjust suggested quantities
 - **Christmas sales** (2026-12-17): the 🎄 button plots the last two Christmases' weekly sales in front of the period's weeks on every graph, with totals under the product, and lists fruit and veg that sold at Christmas but not in the chosen period. Off by default, remembered per browser. See [Order Comparison](./order-management/order-comparison.md#on-the-fv-order-review)
-- **Client-Side Sorting**: Sort by sales volume, product name or **Longest since Dynamis order** (products never on a Dynamis invoice last) without page reload
+- **Product groups** (2026-12-23): **Edit groups** shows a tick box on every row. Tick products, type a name (e.g. *Apples*) and press **Group**: the rows are gathered together with a shaded total row under them showing total sold, weekly average, a stacked weekly graph and the quantity being ordered across the group. Groups are made by hand, saved, and used on every later order; a product is in one group at most. **Remove from group**, **Rename** and **Ungroup** are there while editing
+  - Units are never mixed: a group of products sold by weight and by piece reads `84 kg + 12 each`. The unit is the product's own (`vegDetails`); a product with none set counts as kg when it sold part-units, otherwise each
+  - A group spanning two sections (Fruit and Veg Barcoded) is shown in the section holding most of it
+  - The 🎄 Christmas line is not drawn on group totals
+- **Client-Side Sorting**: Sort by sales volume, product name or **Longest since Dynamis order** (products never on a Dynamis invoice last) without page reload. A group moves as one block: by its total, its name, or its longest-waiting product
 
 **Weekly Analytics:**
 - Weekly average calculation displayed as `/wk`
@@ -137,6 +141,8 @@ Supplier-agnostic order generation based on historical sales data for all F&V pr
 **Technical Implementation:**
 - Controller: `FruitVegController::orders()` and `generateOrder()`
 - Dynamis history: `DynamisOrderHistoryService::forProducts()` (reads `delivery_items` of supplier 56 dockets)
+- Product groups: tables `fruit_veg_groups` and `fruit_veg_group_products` (`product_id` unique), written only by `FruitVegGroupService`; `FruitVegGroupController` behind `orders.manage` (`fruit-veg.orders.groups.*`) answers every save with the whole product => group map. Each row carries `data-group-id`, `data-unit` and its figures, and `layoutGroups()` in `orders-review.blade.php` sorts the rows and builds the total rows in the browser, so a save redraws without losing typed quantities
+- `generateOrder()` and `generateOrderWithProgress()` share `buildOrderReview()`
 - Views: `fruit-veg/orders.blade.php`, `fruit-veg/orders-review.blade.php`
 - Data Source: `sales_daily_summary` table (pre-aggregated for performance)
 

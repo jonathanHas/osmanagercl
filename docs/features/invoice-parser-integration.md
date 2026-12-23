@@ -698,21 +698,23 @@ See [Delivery System Documentation](./delivery-system.md) for details.
 
 ### BreaDelicious Invoice Parser
 
-`scripts/invoice-parser/parsers/breadelicious.py` handles **three layouts**. BreaDelicious
-changed invoicing software between 2026-06-28 and 2026-07-06, and Xero changed its invoice
-template again by 2026-10-11 (INV-0467). All remain in the archive, so the parser dispatches on the
+`scripts/invoice-parser/parsers/breadelicious.py` handles **four layouts**. BreaDelicious
+changed invoicing software between 2026-06-28 and 2026-07-06, Xero changed its invoice
+template again by 2026-10-11 (INV-0467), and from 2026-12-13 (INV-0745) the Xero invoices price
+their lines VAT-exclusive. All remain in the archive, so the parser dispatches on the
 text: `Issue date:` (with the colon) means Fakturownia, otherwise one shared Xero code path whose
-regexes accept both Xero templates.
+regexes accept every Xero template.
 
-| | Fakturownia (to 2026-06-28) | Xero (2026-07-06 →) | Xero new template (2026-10-11 →) |
-|---|---|---|---|
-| Date | `Issue date: 2025-12-28` | `InvoiceDate` with `9Aug2026` on the next line | `Due date  Issue date` header row, `18 Oct 2026  11 Oct 2026` beneath |
-| Invoice number | `2026/0829` | `INV-0180` | `INV`+icon-font glyph+`0467` (U+E088 in place of the hyphen) |
-| Quantity | — | 2dp (`6.00`) | bare (`12`) |
-| Tax label | — | `13.5%` / `Taxon` | `13.5%` / `0%` |
-| Line amounts | net | **VAT-inclusive** | **VAT-inclusive** |
-| VAT | explicit `Net / Rate / VAT / Gross` summary table | stated once as `INCLUDES SALES ON TAX 13.5%` | stated once as `Includes tax 13.5% of 5.95` |
-| Total | `Total gross price EUR` | `TOTAL EUR` | `Total` (after `Subtotal`) |
+| | Fakturownia (to 2026-06-28) | Xero (2026-07-06 →) | Xero new template (2026-10-11 →) | Xero VAT-exclusive (2026-12-13 →) |
+|---|---|---|---|---|
+| Date | `Issue date: 2025-12-28` | `InvoiceDate` with `9Aug2026` on the next line | `Due date  Issue date` header row, `18 Oct 2026  11 Oct 2026` beneath | `Issue date  Due date` header row, `13 Dec 2026  20 Dec 2026` beneath |
+| Invoice number | `2026/0829` | `INV-0180` | `INV`+icon-font glyph+`0467` (U+E088 in place of the hyphen) | `INV-0745` (a real hyphen) |
+| Quantity | — | 2dp (`6.00`) | bare (`12`) | bare |
+| Unit price | — | 2dp | 2dp | 2 to 4dp (`4.5815`, `-2.467`) |
+| Tax label | — | `13.5%` / `Taxon` | `13.5%` / `0%` | `13.5%` / `0%` |
+| Line amounts | net | **VAT-inclusive** | **VAT-inclusive** | **net** |
+| VAT | explicit `Net / Rate / VAT / Gross` summary table | stated once as `INCLUDES SALES ON TAX 13.5%` | stated once as `Includes tax 13.5% of 5.95` | added under the Subtotal as `Total VAT 13.5% 2.14` |
+| Total | `Total gross price EUR` | `TOTAL EUR` | `Total` (after `Subtotal`) | `Total` = `Subtotal` + `Total VAT` |
 
 Points that matter when this layout changes again:
 
@@ -720,11 +722,20 @@ Points that matter when this layout changes again:
   zero-rated bread (which wraps, so only `Taxon` lands on the item line once pdfplumber strips
   intra-word spaces), and is **absent entirely** on zero-quantity lines.
 - Credit lines are parenthesised: `(4.80)` means −4.80.
-- On the new template the issue date is taken as the last date before the invoice number (the
-  due date precedes it on the same row), falling back to the earliest date — same rule as Beechlawn.
-- Because every line amount is gross, the buckets must sum to `TOTAL EUR` / `Total`. The parser asserts this
-  and, on a mismatch, assigns the difference to 0% and emits a `Parse_Warnings` entry, which drops
-  confidence to 0.50 so the file lands in review rather than importing silently.
+- On the newer templates the header row (`Due date  Issue date` or `Issue date  Due date`) says
+  which of the two dates beneath it is the issue date. The two swapped places on 2026-12-13, and
+  the old rule (the last date before the invoice number) then read the due date. That rule is
+  kept only for text with no such header row, falling back to the earliest date.
+- **Inclusive or exclusive is decided by the VAT line.** `Includes tax …` means the line amounts
+  are gross and the stated VAT is taken off them. `Total VAT <rate>% …` with no `Includes` line
+  means they are net and the VAT is added. On the exclusive layout the shelf price is shown net
+  to four decimals (`4.5815` for the brioche), so the line regex accepts 2 to 4 decimals on the
+  unit price; the amount column is always 2dp.
+- The line amounts must sum to `TOTAL EUR` / `Total` (inclusive) or to the total less the added
+  VAT (exclusive, also checked against `Subtotal`). On a mismatch the parser assigns the
+  difference to 0% and emits a `Parse_Warnings` entry, which drops confidence to 0.50 so the
+  file lands in review rather than importing silently. That is how INV-0745 and INV-0776 first
+  showed up: everything in the 0% bucket, no VAT, and the due date as the invoice date.
 
 ### Beechlawn Invoice Parser
 
@@ -1075,6 +1086,37 @@ Points that matter when this layout changes:
 - The fixture in `tests/fixtures/oak_oat_farm/` has the phone, email and bank details redacted.
   `tests/test_oak_oat_farm.py` adds synthetic cases for a wrong breakdown, several priced lines,
   a part-paid invoice, a tax row and a credit note; no real credit note has been seen yet.
+
+### PhoneWatch Invoice Parser
+
+`scripts/invoice-parser/parsers/phonewatch.py` handles the monthly PhoneWatch alarm invoice. Page
+one is a summary; page two has the breakdown:
+
+```
+Description Quantity Price VAT Rate Biling Period Amount
+Monthly Maintenance Service 1.00 42.91 13.5% 19/12/2026 18/01/2027 € 42.91 No 5.79
+Monthly Monitoring add-on 0.56 23.0 % 19/12/2026 18/01/2027 € 0.56 Yes 0.56
+Total before VAT € 63.17 € 63.17
+VAT breakdown
+13.5 % € 5.97
+23 % € 4.36
+Total VAT € 10.33
+Totals after VAT € 73.50 € 73.50
+```
+
+Points that matter:
+
+- **Net per rate comes from the lines, VAT per rate from the `VAT breakdown` rows.** Maintenance
+  is at 13.5% and monitoring at 23%. `Total before VAT`, `Total VAT` and `Totals after VAT` are
+  cross-checks; any mismatch becomes a warning.
+- A line is matched by its rate, the two billing-period dates and the `€` amount. Add-on lines
+  have no quantity, and the rate prints as `13.5%` or `13.5 %`.
+- pdfplumber returns hidden text after each line amount (`No 5.79`, `Yes 0.56`) and repeats the
+  totals, so the line regex is not anchored at its end.
+- The invoice date is the `Invoice date` label, not `Due Date` or `Contract end date`.
+- Detection matches `PHONEWATCH LTD` or `PHONEWATCH.IE`. The parser returns `'Phone Watch'`, which
+  is how `accounting_suppliers` records them (id 82).
+- There's only one sample so far (I010877470). Tests are in `tests/test_phonewatch.py`.
 
 ### Menton's Organic Farm Invoice Parser
 

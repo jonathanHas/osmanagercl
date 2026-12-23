@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Country;
+use App\Models\FruitVegGroup;
 use App\Models\PosUnit;
 use App\Models\Product;
 use App\Models\VegClass;
@@ -14,6 +15,7 @@ use App\Models\ZebraLabel;
 use App\Repositories\OptimizedSalesRepository;
 use App\Services\ChristmasSalesService;
 use App\Services\DynamisOrderHistoryService;
+use App\Services\FruitVegGroupService;
 use App\Services\FruitVegPriceService;
 use App\Services\FruitVegSalesService;
 use App\Services\ProductThumbnailService;
@@ -1541,8 +1543,6 @@ class FruitVegController extends Controller
         $startDate = Carbon::parse($validated['start_date']);
         $endDate = Carbon::parse($validated['end_date']);
         $coverageDays = (int) $validated['coverage_days'];
-        $periodDays = $startDate->diffInDays($endDate) + 1;
-
         // Ensure sales data is fresh before generating order
         try {
             $importLog = $this->salesDataSyncService->ensureDailySummariesAreFresh();
@@ -1561,6 +1561,20 @@ class FruitVegController extends Controller
 
             session()->flash('warning', 'We could not refresh sales data automatically; using the most recent import instead.');
         }
+
+        return view('fruit-veg.orders-review', $this->buildOrderReview($startDate, $endDate, $coverageDays));
+    }
+
+    /**
+     * Everything the F&V order review shows for a sales period: one item per product
+     * sold, split into fruit, vegetables and barcoded.
+     *
+     * @param  callable|null  $onProducts  called with the number of products once the sales are read
+     * @return array<string, mixed> the variables of the fruit-veg.orders-review view
+     */
+    private function buildOrderReview(Carbon $startDate, Carbon $endDate, int $coverageDays, ?callable $onProducts = null): array
+    {
+        $periodDays = $startDate->diffInDays($endDate) + 1;
 
         // Get sales data grouped by product
         $salesData = $this->optimizedSalesRepository->getFruitVegOrderTotals($startDate, $endDate);
@@ -1593,6 +1607,15 @@ class FruitVegController extends Controller
             array_keys($weekLabels)
         );
 
+        // The hand-made group each product is in ("Apples"), totalled by the review page
+        $productGroups = app(FruitVegGroupService::class)->forProducts(
+            $salesData->pluck('product_id')->filter()->map(fn ($id) => (string) $id)->unique()->values()->all()
+        );
+
+        if ($onProducts) {
+            $onProducts($salesData->count());
+        }
+
         // Process products and calculate suggestions
         $fruitProducts = collect();
         $vegetableProducts = collect();
@@ -1600,7 +1623,7 @@ class FruitVegController extends Controller
 
         foreach ($salesData as $sale) {
             // Get product details
-            $product = Product::with('vegDetails.country')
+            $product = Product::with(['vegDetails.country', 'vegDetails.vegUnit'])
                 ->where('ID', $sale->product_id)
                 ->first();
 
@@ -1641,6 +1664,11 @@ class FruitVegController extends Controller
                     'week_units' => $weekUnits,
                 ],
                 'dynamis' => $dynamisHistory[(string) $product->ID] ?? null,
+                'group' => $productGroups[(string) $product->ID] ?? null,
+                // What the till sells it in; group totals keep kg and pieces apart. With no
+                // unit set on the product, part-units sold mean it is sold by weight.
+                'unit' => $product->vegDetails?->unit_name
+                    ?: (abs($totalUnits - round($totalUnits)) > 0.0005 ? 'kg' : 'each'),
             ];
 
             // Group by category
@@ -1669,14 +1697,18 @@ class FruitVegController extends Controller
             'days' => $periodDays,
         ];
 
-        return view('fruit-veg.orders-review', compact(
+        // Offered when naming a group on the page
+        $groupNames = FruitVegGroup::orderBy('name')->pluck('name')->all();
+
+        return compact(
             'fruitProducts',
             'vegetableProducts',
             'barcodedProducts',
             'statistics',
             'salesPeriod',
-            'coverageDays'
-        ));
+            'coverageDays',
+            'groupNames'
+        );
     }
 
     /**
@@ -1694,7 +1726,6 @@ class FruitVegController extends Controller
             $startDate = Carbon::parse($validated['start_date']);
             $endDate = Carbon::parse($validated['end_date']);
             $coverageDays = (int) $validated['coverage_days'];
-            $periodDays = $startDate->diffInDays($endDate) + 1;
 
             $this->sendFvStreamEvent('progress', 'importing_sales', 'Checking sales data freshness...', 5);
 
@@ -1720,115 +1751,13 @@ class FruitVegController extends Controller
             $this->sendFvStreamEvent('progress', 'querying_sales', 'Querying sales history...', 25);
 
             try {
-                $salesData = $this->optimizedSalesRepository->getFruitVegOrderTotals($startDate, $endDate);
-
-                $weeklySales = DB::table('sales_daily_summary')
-                    ->whereIn('category_id', ['SUB1', 'SUB2', 'SUB3'])
-                    ->whereBetween('sale_date', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')])
-                    ->selectRaw('
-                        product_id,
-                        YEARWEEK(sale_date, 1) as year_week,
-                        SUM(total_units) as week_units
-                    ')
-                    ->groupBy('product_id', 'year_week')
-                    ->orderBy('year_week')
-                    ->get()
-                    ->groupBy('product_id');
-
-                $weekLabels = [];
-                $currentWeek = $startDate->copy()->startOfWeek();
-                while ($currentWeek <= $endDate) {
-                    $weekLabels[$currentWeek->format('oW')] = $currentWeek->format('M j');
-                    $currentWeek->addWeek();
-                }
-
-                // When each product was last on a Dynamis invoice (shown on its chart)
-                $dynamisHistory = $this->dynamisOrderHistory->forProducts(
-                    $salesData->pluck('product_id')->filter()->map(fn ($id) => (string) $id)->unique()->values()->all(),
-                    array_keys($weekLabels)
-                );
-
-                $this->sendFvStreamEvent('progress', 'processing_products', 'Processing '.$salesData->count().' products...', 55);
-
-                $fruitProducts = collect();
-                $vegetableProducts = collect();
-                $barcodedProducts = collect();
-
-                foreach ($salesData as $sale) {
-                    $product = Product::with('vegDetails.country')
-                        ->where('ID', $sale->product_id)
-                        ->first();
-
-                    if (! $product) {
-                        continue;
-                    }
-
-                    $totalUnits = (float) $sale->total_units;
-                    $periodWeeks = max($periodDays / 7, 1);
-                    $avgWeekly = $totalUnits / $periodWeeks;
-                    $coverageWeeks = $coverageDays / 7;
-                    $suggestedQty = ceil($avgWeekly * $coverageWeeks);
-
-                    $productWeekly = $weeklySales->get($sale->product_id, collect());
-                    $weekUnits = [];
-                    $weekLabelsForProduct = [];
-
-                    foreach ($weekLabels as $yearWeek => $label) {
-                        $weekData = $productWeekly->firstWhere('year_week', $yearWeek);
-                        $weekUnits[] = $weekData ? (float) $weekData->week_units : 0;
-                        $weekLabelsForProduct[] = $label;
-                    }
-
-                    $peakWeekly = count($weekUnits) > 0 ? max($weekUnits) : $avgWeekly;
-
-                    $item = [
-                        'product' => $product,
-                        'sales_data' => [
-                            'total_units' => $totalUnits,
-                            'total_revenue' => (float) $sale->total_revenue,
-                            'avg_weekly' => round($avgWeekly, 1),
-                            'peak_weekly' => round($peakWeekly, 1),
-                            'suggested_qty' => $suggestedQty,
-                            'week_labels' => $weekLabelsForProduct,
-                            'week_units' => $weekUnits,
-                        ],
-                        'dynamis' => $dynamisHistory[(string) $product->ID] ?? null,
-                    ];
-
-                    match ($product->CATEGORY) {
-                        'SUB1' => $fruitProducts->push($item),
-                        'SUB2' => $vegetableProducts->push($item),
-                        'SUB3' => $barcodedProducts->push($item),
-                        default => null,
-                    };
-                }
-
-                $sortFn = fn ($a, $b) => $b['sales_data']['total_units'] <=> $a['sales_data']['total_units'];
-
-                $fruitProducts = $fruitProducts->sort($sortFn)->values();
-                $vegetableProducts = $vegetableProducts->sort($sortFn)->values();
-                $barcodedProducts = $barcodedProducts->sort($sortFn)->values();
-
-                $statistics = [
-                    'total_products' => $fruitProducts->count() + $vegetableProducts->count() + $barcodedProducts->count(),
-                ];
-
-                $salesPeriod = [
-                    'start' => $startDate,
-                    'end' => $endDate,
-                    'days' => $periodDays,
-                ];
+                $reviewData = $this->buildOrderReview($startDate, $endDate, $coverageDays, function (int $count) {
+                    $this->sendFvStreamEvent('progress', 'processing_products', 'Processing '.$count.' products...', 55);
+                });
 
                 $this->sendFvStreamEvent('progress', 'rendering', 'Preparing results...', 90);
 
-                $html = view('fruit-veg.orders-review', compact(
-                    'fruitProducts',
-                    'vegetableProducts',
-                    'barcodedProducts',
-                    'statistics',
-                    'salesPeriod',
-                    'coverageDays'
-                ))->render();
+                $html = view('fruit-veg.orders-review', $reviewData)->render();
 
                 $this->sendFvStreamEvent('complete', message: 'Order generated successfully!', html: $html);
             } catch (\Throwable $exception) {

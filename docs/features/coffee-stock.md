@@ -32,12 +32,12 @@ till stock wrong.
 
 | Permission | Who | Allows |
 |---|---|---|
-| `coffee_stock.use` | admin, manager, employee | open the screen, take, undo, fix a count |
+| `coffee_stock.use` | admin, manager, employee, barista | open the screen, take, undo, fix a count |
 | `coffee_stock.manage` | admin, manager | add and remove products |
 
-Baristas are deliberately not granted either: they are kept to the KDS
-(`RolePermissionGrantsTest`). Grant `coffee_stock.use` to the barista role on
-the roles page if they should use it.
+Baristas hold `coffee_stock.use` (migration `2026_12_23_000001`) and nothing
+else beyond the KDS. They still land on the KDS: its top bar has a **Stock**
+chip that opens this screen, and the back arrow here returns them to the KDS.
 
 ## How it is built
 

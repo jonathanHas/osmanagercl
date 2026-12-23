@@ -21,8 +21,15 @@ class CoffeeStockController extends Controller
 
     public function index(Request $request): View
     {
+        $user = $request->user();
+
         return view('shop.coffee-stock', [
-            'canManage' => $request->user()->hasPermission('coffee_stock.manage'),
+            'canManage' => $user->hasPermission('coffee_stock.manage'),
+            // A barista comes here from the KDS, not from Shop Home. A PIN
+            // session cannot reach the KDS (config shop.pin_session_routes).
+            'backUrl' => $user->isBarista() && session('auth_via') !== 'pin'
+                ? route('kds.index')
+                : route('shop.home'),
         ]);
     }
 

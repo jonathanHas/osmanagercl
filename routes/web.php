@@ -20,6 +20,7 @@ use App\Http\Controllers\DepositController;
 use App\Http\Controllers\Financials\BankStatementController;
 use App\Http\Controllers\Financials\CardReconciliationController;
 use App\Http\Controllers\FruitVegController;
+use App\Http\Controllers\FruitVegGroupController;
 use App\Http\Controllers\HarvestController;
 use App\Http\Controllers\HelpController;
 use App\Http\Controllers\KdsController;
@@ -617,6 +618,11 @@ Route::middleware('auth')->group(function () {
             Route::post('/orders', [FruitVegController::class, 'generateOrder'])->name('orders.generate');
             Route::post('/orders/generate-stream', [FruitVegController::class, 'generateOrderWithProgress'])->name('orders.generate-stream');
             Route::get('/orders/christmas-sales', [FruitVegController::class, 'orderChristmasSales'])->name('orders.christmas-sales');
+            // Hand-made product groups ("Apples") totalled on the order review
+            Route::post('/orders/groups', [FruitVegGroupController::class, 'store'])->name('orders.groups.store');
+            Route::post('/orders/groups/remove', [FruitVegGroupController::class, 'remove'])->name('orders.groups.remove');
+            Route::patch('/orders/groups/{group}', [FruitVegGroupController::class, 'update'])->name('orders.groups.update');
+            Route::delete('/orders/groups/{group}', [FruitVegGroupController::class, 'destroy'])->name('orders.groups.destroy');
         });
 
         // Harvest log (own-farm produce, records only)

@@ -1,4 +1,4 @@
-<x-shop-layout title="Coffee stock" subtitle="Note what you take off the shelves for the coffee bar" :back="route('shop.home')">
+<x-shop-layout title="Coffee stock" subtitle="Note what you take off the shelves for the coffee bar" :back="$backUrl">
     {{-- Each Take lowers the till stock at once and is listed under Taken today,
          where it can be undone. The stock figure opens the count for a product
          whose shelf and till disagree. Rules: CoffeeStockService. --}}

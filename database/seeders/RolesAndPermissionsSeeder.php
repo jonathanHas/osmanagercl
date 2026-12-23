@@ -457,8 +457,9 @@ class RolesAndPermissionsSeeder extends Seeder
             $adminRole->givePermissionTo($permission);
         }
 
-        // Barista Role Permissions (only KDS access)
+        // Barista Role Permissions: the KDS, and noting what the coffee bar takes
         $baristaRole->givePermissionTo('kds.access');
+        $baristaRole->givePermissionTo('coffee_stock.use');
 
         $this->command->info('Roles and permissions created successfully!');
     }

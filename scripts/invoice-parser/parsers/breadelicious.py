@@ -8,13 +8,17 @@ NUMBER = r'\(?-?[\d,]+\.\d{2}\)?'
 # Quantities are 2dp on the 2026-07 Xero template (6.00) but bare on the 2026-10 one (12)
 QUANTITY = r'\(?-?[\d,]+(?:\.\d+)?\)?'
 
+# Unit prices carry up to four decimals on the 2026-12 template, where a VAT-inclusive
+# shelf price is shown net: 4.5815, -2.467
+PRICE = r'\(?-?[\d,]+\.\d{2,4}\)?'
+
 # <description> <qty> <unit price> [<tax>] <amount>
 # The tax column is absent on zero-quantity lines, and "Tax on Sales" wraps so that
 # only "Taxon" lands on the item line (pdfplumber strips intra-word spaces).
 LINE_ITEM_RE = re.compile(
     r'^(?P<desc>.*?)\s+'
     r'(?P<qty>' + QUANTITY + r')\s+'
-    r'(?P<price>' + NUMBER + r')\s+'
+    r'(?P<price>' + PRICE + r')\s+'
     r'(?:(?P<tax>\d+(?:\.\d+)?%|Taxon|ZeroRated|Exempt|NoVAT)\s+)?'
     r'(?P<amount>' + NUMBER + r')$'
 )
@@ -26,6 +30,15 @@ INCLUDES_TAX_RE = re.compile(
     r'INCLUDES\s*(?:SALES\s*ON\s*)?TAX\s*(\d+(?:\.\d+)?)%\s*(?:OF\s*)?(' + NUMBER + r')',
     re.IGNORECASE
 )
+
+# From 2026-12 (INV-0745) the line amounts are VAT-EXCLUSIVE and the VAT is added on
+# beneath the subtotal, once per rate: "Total VAT 13.5% 2.14". Matched against
+# space-stripped text.
+ADDED_TAX_RE = re.compile(
+    r'^TOTALVAT(\d+(?:\.\d+)?)%(' + NUMBER + r')$',
+    re.IGNORECASE | re.MULTILINE
+)
+SUBTOTAL_RE = re.compile(r'^SUBTOTAL(' + NUMBER + r')$', re.IGNORECASE | re.MULTILINE)
 
 # "TOTAL EUR 96.00" (2026-07) or "Total 171.40" (2026-10), on a line of its own so that
 # "Subtotal" never matches. Matched against space-stripped text.
@@ -42,6 +55,9 @@ MONTHS = {
     'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
     'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
 }
+
+# The header row naming the two dates printed on the line beneath it, in either order
+HEADER_ROW_RE = re.compile(r'(Issue date|Due date)\s+(?:Issue date|Due date)[^\n]*\n', re.IGNORECASE)
 
 # Zero-width characters that some extractors leave in front of the header values
 INVISIBLE_RE = re.compile('[\u200b-\u200d\ufeff]')
@@ -85,9 +101,11 @@ def _parse_xero_date(text, reference_match):
     """
     The 2026-07 template prints 'InvoiceDate' with the date on the following line:
     '9Aug2026'. The 2026-10 one has an 'Amount due / Due date / Issue date / Invoice
-    number' header row with '18 Oct 2026  11 Oct 2026  INV-0467' beneath it, so the
-    issue date is the last date before the invoice number, falling back to the earliest
-    date in the document.
+    number' header row with '18 Oct 2026  11 Oct 2026  INV-0467' beneath it. From 2026-12
+    the two dates swapped places ('Amount due / Issue date / Due date / Invoice number'),
+    so the header row decides which of the dates beneath it is the issue date. Without
+    such a row the issue date is the last date before the invoice number, falling back
+    to the earliest date in the document.
     """
     match = re.search(r'InvoiceDate.*?\n(\d{1,2}[A-Za-z]{3}\d{4})', text, re.DOTALL)
     if not match:
@@ -112,6 +130,15 @@ def _parse_xero_date(text, reference_match):
 
     if not dates:
         return 'Not found'
+
+    header = HEADER_ROW_RE.search(text)
+    if header:
+        issue_index = 0 if header.group(1).lower().startswith('issue') else 1
+        row_end = text.find('\n', header.end())
+        row_end = len(text) if row_end == -1 else row_end
+        in_row = [date for position, date in dates if header.end() <= position < row_end]
+        if len(in_row) == 2:
+            return in_row[issue_index].strftime('%d/%m/%Y')
     if reference_match:
         before = [date for position, date in dates if position < reference_match.start()]
         if before:
@@ -122,12 +149,15 @@ def _parse_xero_date(text, reference_match):
 def _parse_xero(text, filename, warnings):
     """
     Xero layouts: the original template from 2026-07-06, and Xero's newer one seen from
-    2026-10-11 (INV-0467). Both share the same column order and arithmetic.
+    2026-10-11 (INV-0467). Both share the same column order.
 
-    Line amounts are VAT-INCLUSIVE and the VAT contained in them is stated once per
-    rate as "INCLUDES SALES ON TAX 13.5%" / "Includes tax 13.5% of". That stated figure
-    is rounded per line by Xero, so it must be used verbatim rather than recomputed from
-    the aggregate net.
+    Up to 2026-12 line amounts are VAT-INCLUSIVE and the VAT contained in them is stated
+    once per rate as "INCLUDES SALES ON TAX 13.5%" / "Includes tax 13.5% of". That stated
+    figure is rounded per line by Xero, so it must be used verbatim rather than recomputed
+    from the aggregate net.
+
+    From 2026-12-13 (INV-0745) line amounts are VAT-EXCLUSIVE: they add up to the
+    Subtotal, and "Total VAT 13.5%" is added to reach the Total.
     """
     inv_match = INVOICE_NUMBER_RE.search(text)
     invoice_number = f"INV-{inv_match.group(1)}" if inv_match else 'Not found'
@@ -140,10 +170,17 @@ def _parse_xero(text, filename, warnings):
     total_amount = _amount(total_match.group(1)) if total_match else 0.0
     print(f"[DEBUG] Total: {total_amount}", file=sys.stderr)
 
-    # VAT stated on the invoice, per rate
+    # VAT stated on the invoice, per rate: either contained in the line amounts
+    # ("Includes tax") or added on top of them ("Total VAT")
+    stripped_text = text.replace(' ', '')
     vat_amounts = _empty_buckets()
-    for rate, amount in INCLUDES_TAX_RE.findall(text.replace(' ', '')):
+    included_tax = INCLUDES_TAX_RE.findall(stripped_text)
+    added_tax = ADDED_TAX_RE.findall(stripped_text)
+    tax_exclusive = bool(added_tax) and not included_tax
+    for rate, amount in (added_tax if tax_exclusive else included_tax):
         vat_amounts[_rate_key(f"{rate}%")] += _amount(amount)
+    print(f"[DEBUG] Line amounts are VAT-{'exclusive' if tax_exclusive else 'inclusive'}",
+          file=sys.stderr)
     print(f"[DEBUG] Stated VAT: {vat_amounts}", file=sys.stderr)
 
     # Gross line amounts, bucketed by the tax column
@@ -167,26 +204,41 @@ def _parse_xero(text, filename, warnings):
     gross = {rate: round(value, 2) for rate, value in gross.items()}
     print(f"[DEBUG] Gross by rate: {gross}", file=sys.stderr)
 
-    # Every line amount is gross, so the buckets must reconcile to TOTAL EUR.
+    # Inclusive line amounts must reconcile to TOTAL EUR; exclusive ones to the total
+    # less the VAT added on top (which is what the Subtotal line states).
     line_sum = round(sum(gross.values()), 2)
-    if total_amount and abs(line_sum - total_amount) > 0.01:
+    added_vat = round(sum(vat_amounts.values()), 2) if tax_exclusive else 0.0
+    expected_sum = round(total_amount - added_vat, 2)
+    if tax_exclusive:
+        subtotal_match = SUBTOTAL_RE.search(stripped_text)
+        if subtotal_match and abs(_amount(subtotal_match.group(1)) - expected_sum) > 0.01:
+            warnings.append(
+                f"Subtotal €{_amount(subtotal_match.group(1)):.2f} plus VAT €{added_vat:.2f} "
+                f"does not reach the invoice total €{total_amount:.2f}"
+            )
+    if total_amount and abs(line_sum - expected_sum) > 0.01:
         warnings.append(
-            f"Line items sum to €{line_sum:.2f} but invoice total is €{total_amount:.2f}; "
-            f"assigning the difference to 0%"
+            f"Line items sum to €{line_sum:.2f} but invoice total is €{total_amount:.2f}"
+            + (f" (€{expected_sum:.2f} before VAT)" if tax_exclusive else '')
+            + "; assigning the difference to 0%"
         )
         rated_sum = round(sum(v for r, v in gross.items() if r != '0'), 2)
-        gross['0'] = round(total_amount - rated_sum, 2)
+        gross['0'] = round(expected_sum - rated_sum, 2)
     elif not total_amount:
         warnings.append('TOTAL EUR not found on invoice')
-        total_amount = line_sum
+        total_amount = round(line_sum + added_vat, 2)
 
     if round(unlabelled_gross, 2) != 0.0:
         warnings.append(
             f"€{unlabelled_gross:.2f} of line items had no tax rate and were treated as 0%"
         )
 
-    # Net = gross - the VAT the invoice says is included in it
-    nets = {rate: round(gross[rate] - vat_amounts[rate], 2) for rate in gross}
+    # Net = gross - the VAT the invoice says is included in it. Exclusive line amounts
+    # are net already.
+    if tax_exclusive:
+        nets = dict(gross)
+    else:
+        nets = {rate: round(gross[rate] - vat_amounts[rate], 2) for rate in gross}
     print(f"[DEBUG] Net by rate: {nets}", file=sys.stderr)
 
     return {
@@ -260,8 +312,9 @@ def parse_invoice(text, filename):
     Parser for BreaDelicious Organic Bakery invoices.
 
     Layouts in circulation: Fakturownia up to 2026-06-28, then Xero from 2026-07-06,
-    whose template changed again by 2026-10-11. Both Xero templates price everything
-    VAT-inclusive. Only Fakturownia prints "Issue date:" with a colon.
+    whose template changed again by 2026-10-11. Xero invoices priced everything
+    VAT-inclusive until 2026-12-13 (INV-0745), from when line amounts are VAT-exclusive.
+    Only Fakturownia prints "Issue date:" with a colon.
     """
     print(f"[DEBUG] Parsing BreaDelicious invoice: {filename}", file=sys.stderr)
 

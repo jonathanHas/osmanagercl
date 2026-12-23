@@ -108,4 +108,23 @@ class FruitVegOrderTableViewTest extends TestCase
         $this->assertStringNotContainsString('class="dynamis-last', $html);
         $this->assertStringNotContainsString('Dynamis ', $html);
     }
+
+    public function test_a_row_carries_its_group_and_unit_for_the_group_total(): void
+    {
+        $this->actingAs(User::factory()->withRole('manager')->create());
+
+        $grouped = $this->item(null) + ['group' => ['id' => 7, 'name' => 'Brassicas'], 'unit' => 'kg'];
+        $html = $this->render([$grouped]);
+
+        $this->assertStringContainsString('data-product-id="p1"', $html);
+        $this->assertStringContainsString('data-group-id="7"', $html);
+        $this->assertStringContainsString('data-group-name="Brassicas"', $html);
+        $this->assertStringContainsString('data-unit="kg"', $html);
+        $this->assertStringContainsString('data-total-units="12"', $html);
+
+        $html = $this->render([$this->item(null)]);
+
+        $this->assertStringContainsString('data-group-id=""', $html);
+        $this->assertStringContainsString('data-unit="each"', $html);
+    }
 }

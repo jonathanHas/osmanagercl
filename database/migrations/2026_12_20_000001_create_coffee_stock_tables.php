@@ -17,7 +17,7 @@ return new class extends Migration
         'coffee_stock.use' => [
             'display_name' => 'Note stock taken for the coffee bar',
             'description' => 'Can record products taken from the shop for the coffee bar, undo a record made today, and correct the count of a product on the coffee list',
-            // Not baristas: they are kept to the KDS (RolePermissionGrantsTest).
+            // Baristas are granted it by 2026_12_23_000001.
             'roles' => ['admin', 'manager', 'employee'],
         ],
         'coffee_stock.manage' => [

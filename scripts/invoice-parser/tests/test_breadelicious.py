@@ -169,3 +169,61 @@ def test_every_fixture_reconciles_net_plus_vat_to_total(fixture):
     data = parse(fixture)
     nets = sum(float(data[k]) for k in ('VAT 0%', 'VAT 9%', 'VAT 13.5%', 'VAT 23%'))
     assert round(nets + data['Total_VAT'], 2) == float(data['Total'])
+
+
+@pytest.fixture(scope='module')
+def xero_tax_exclusive():
+    """INV-0745, 2026-12-13. Line amounts are now VAT-exclusive ("Total VAT 13.5% 2.14"
+    added under the Subtotal), prices run to four decimals, the issue date comes before
+    the due date in the header row, and one 13.5% line is a credit."""
+    return parse('2026-12-13_xero_tax_exclusive.txt')
+
+
+def test_xero_tax_exclusive_header(xero_tax_exclusive):
+    assert xero_tax_exclusive['Invoice Number'] == 'INV-0745'
+    # Header row reads issue date 13 Dec 2026 then due date 20 Dec 2026
+    assert xero_tax_exclusive['Invoice Date'] == '13/12/2026'
+    assert xero_tax_exclusive['Credit Note'] is False
+
+
+def test_xero_tax_exclusive_buckets(xero_tax_exclusive):
+    # 24.00 + 9.60 + 4.80 + 4.80 + 9.60 + 22.00
+    assert xero_tax_exclusive['VAT 0%'] == '74.80'
+    # Brioche loaf 18.33 (4 x 4.5815) less the buns credit 2.47 (1 x -2.467), already net
+    assert xero_tax_exclusive['VAT 13.5%'] == '15.86'
+    assert xero_tax_exclusive['VAT Amounts']['13.5'] == 2.14
+    assert xero_tax_exclusive['Total_VAT'] == 2.14
+    assert xero_tax_exclusive['Total'] == '92.80'
+    assert 'Parse_Warnings' not in xero_tax_exclusive
+
+
+def test_xero_tax_exclusive_second_invoice():
+    data = parse('2026-12-20_xero_tax_exclusive.txt')
+    assert data['Invoice Number'] == 'INV-0776'
+    assert data['Invoice Date'] == '20/12/2026'
+    assert data['VAT 0%'] == '102.20'
+    assert data['VAT 13.5%'] == '18.33'
+    assert data['Total_VAT'] == 2.47
+    assert data['Total'] == '123.00'
+    assert 'Parse_Warnings' not in data
+
+
+def test_xero_tax_exclusive_missing_line_is_flagged():
+    path = os.path.join(FIXTURE_DIR, '2026-12-13_xero_tax_exclusive.txt')
+    with open(path, encoding='utf-8') as fh:
+        text = fh.read().replace('Organic Keto Bread 820g 2 11.00 0% 22.00\n', '')
+    data = breadelicious.parse_invoice(text, 'synthetic')
+    # The shortfall goes to 0% so the invoice still reaches its printed total
+    assert data['VAT 0%'] == '74.80'
+    assert data['VAT 13.5%'] == '15.86'
+    assert any('before VAT' in w for w in data['Parse_Warnings'])
+
+
+@pytest.mark.parametrize('fixture', [
+    '2026-12-13_xero_tax_exclusive.txt',
+    '2026-12-20_xero_tax_exclusive.txt',
+])
+def test_tax_exclusive_fixtures_reconcile_net_plus_vat_to_total(fixture):
+    data = parse(fixture)
+    nets = sum(float(data[k]) for k in ('VAT 0%', 'VAT 9%', 'VAT 13.5%', 'VAT 23%'))
+    assert round(nets + data['Total_VAT'], 2) == float(data['Total'])

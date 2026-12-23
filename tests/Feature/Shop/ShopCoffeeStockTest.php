@@ -109,6 +109,31 @@ class ShopCoffeeStockTest extends TestCase
         $this->get(route('shop.home'))->assertSee('Coffee stock');
     }
 
+    public function test_a_barista_takes_stock_and_goes_back_to_the_kds(): void
+    {
+        $this->actingAs($this->staff(['coffee_stock.use', 'kds.access'], 'Aoife Daly', 'barista'));
+        $this->listed('milk');
+
+        $this->get(route('shop.coffee-stock.index'))
+            ->assertOk()
+            ->assertSee('href="'.route('kds.index').'"', false)
+            ->assertDontSee('Add a product to this list');
+
+        $this->postJson(route('shop.coffee-stock.take'), ['product_id' => 'milk'])->assertOk();
+        $this->assertSame(13.0, $this->stock('milk'));
+
+        $this->postJson(route('shop.coffee-stock.products.add'), ['code' => self::OAT])->assertForbidden();
+
+        $this->get(route('kds.index'))
+            ->assertOk()
+            ->assertSee('href="'.route('shop.coffee-stock.index').'"', false);
+
+        $this->withSession(['auth_via' => 'pin'])
+            ->get(route('shop.coffee-stock.index'))
+            ->assertSee('href="'.route('shop.home').'"', false)
+            ->assertDontSee('href="'.route('kds.index').'"', false);
+    }
+
     public function test_taking_stock_lowers_the_till_stock_and_is_listed(): void
     {
         $this->listed('milk', 'oat');

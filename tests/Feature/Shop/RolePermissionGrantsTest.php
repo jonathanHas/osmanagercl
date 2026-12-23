@@ -76,14 +76,33 @@ class RolePermissionGrantsTest extends TestCase
         }
     }
 
-    public function test_seeder_leaves_the_barista_with_kds_only(): void
+    public function test_seeder_leaves_the_barista_with_the_kds_and_coffee_stock_only(): void
     {
         $this->seed(RolesAndPermissionsSeeder::class);
 
         $barista = $this->role('barista');
 
-        $this->assertTrue($barista->hasPermission('kds.access'));
-        $this->assertSame(['kds.access'], $barista->permissions->pluck('name')->all());
+        $this->assertEqualsCanonicalizing(
+            ['kds.access', 'coffee_stock.use'],
+            $barista->permissions->pluck('name')->all()
+        );
+    }
+
+    public function test_migration_grants_baristas_coffee_stock_on_an_existing_database(): void
+    {
+        // RefreshDatabase has created the permission; the role is what an
+        // existing install has and a test database does not.
+        $barista = Role::create(['name' => 'barista', 'display_name' => 'Barista']);
+
+        $migration = require base_path('database/migrations/2026_12_23_000001_grant_coffee_stock_to_baristas.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertSame(['coffee_stock.use'], $barista->fresh()->permissions->pluck('name')->all());
+
+        $migration->down();
+
+        $this->assertSame([], $barista->fresh()->permissions->pluck('name')->all());
     }
 
     public function test_migration_grants_the_same_permissions_on_an_existing_database(): void

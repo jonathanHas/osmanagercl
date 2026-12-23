@@ -637,6 +637,13 @@
                     </div>
                 </div>
 
+                @if(auth()->user()->hasPermission('coffee_stock.use'))
+                    <a class="kds-chip" href="{{ route('shop.coffee-stock.index') }}" style="text-decoration: none;">
+                        <span class="kds-chip__num">☕</span>
+                        <span class="kds-chip__lbl">Stock</span>
+                    </a>
+                @endif
+
                 <div class="kds__clear-wrap">
                     <button type="button" class="kds-chip" onclick="toggleClearMenu(event)" aria-haspopup="true">
                         <span class="kds-chip__num">⌫</span>
