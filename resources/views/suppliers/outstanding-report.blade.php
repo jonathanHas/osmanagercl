@@ -104,7 +104,9 @@
                     <!-- Bulk Actions Bar (Sticky) -->
                     <div id="bulk-actions-bar" class="hidden bg-blue-900 rounded-lg p-4 mb-4 sticky top-0 z-40 shadow-lg">
                         <div class="flex items-center justify-between">
-                            <div class="flex items-center space-x-4">
+                            <div class="flex items-center flex-wrap gap-x-4 gap-y-1">
+                                {{-- Who is being paid: one supplier's name, or a warning when the selection spans several --}}
+                                <span id="selection-supplier" class="text-white text-3xl font-bold"></span>
                                 <span id="selection-count" class="text-blue-100 font-medium">0 invoices selected</span>
                                 <span id="selection-total" class="text-blue-200 text-3xl font-semibold">Total: €0.00</span>
                             </div>
@@ -510,6 +512,7 @@
             const supplierSelectAllTableCheckboxes = document.querySelectorAll('.supplier-select-all-table');
             const bulkActionsBar = document.getElementById('bulk-actions-bar');
             const selectionCount = document.getElementById('selection-count');
+            const selectionSupplier = document.getElementById('selection-supplier');
             const selectionTotal = document.getElementById('selection-total');
             const supplierBreakdown = document.getElementById('supplier-breakdown');
             const supplierList = document.getElementById('supplier-list');
@@ -625,6 +628,18 @@
                     if (bulkActionsBar) bulkActionsBar.classList.remove('hidden');
                     if (selectionCount) selectionCount.textContent = `${count} invoice${count !== 1 ? 's' : ''} selected`;
                     if (selectionTotal) selectionTotal.textContent = `Total: €${total.toFixed(2)}`;
+
+                    // Name the supplier being paid; a selection across several suppliers is flagged
+                    if (selectionSupplier) {
+                        const names = new Map();
+                        selectedInvoices.forEach(invoice => names.set(invoice.supplierId, invoice.supplierName || 'Unknown Supplier'));
+                        const mixed = names.size > 1;
+                        selectionSupplier.textContent = mixed
+                            ? `⚠ ${names.size} suppliers selected`
+                            : names.values().next().value;
+                        selectionSupplier.classList.toggle('text-yellow-300', mixed);
+                        selectionSupplier.classList.toggle('text-white', !mixed);
+                    }
                     
                     // Update supplier breakdown
                     updateSupplierBreakdown();
