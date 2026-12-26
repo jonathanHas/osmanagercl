@@ -12,7 +12,7 @@
                 </p>
             </div>
             <div class="flex flex-wrap gap-2 justify-end">
-                <x-christmas-sales-toggle :urls="[route('fruit-veg.orders.christmas-sales')]" class="rounded-lg font-medium" />
+                <x-christmas-sales-toggle :urls="[route('fruit-veg.orders.christmas-sales')]" :range-urls="[route('fruit-veg.orders.range-sales')]" class="rounded-lg font-medium" />
                 <a href="{{ route('fruit-veg.orders') }}" class="inline-flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 hover:bg-gray-50 rounded-lg font-medium text-sm transition">
                     ← New Order
                 </a>
@@ -286,7 +286,7 @@
                                     label: function(context) {
                                         // The Christmas sales toggle puts its weeks in front of the recent ones.
                                         const shift = context.chart.$christmasShift || 0;
-                                        if (String(context.dataset.label || '').startsWith('Christmas ')) {
+                                        if (context.dataset.$extraPeriod) {
                                             if (context.parsed.y === null) return null;
                                             return parseFloat(context.parsed.y.toFixed(2)) + ' units sold';
                                         }
@@ -373,10 +373,10 @@
             };
             document.addEventListener('christmas-sales:change', function(e) {
                 const box = document.getElementById('christmas-extras');
-                const { on, data } = e.detail;
+                const { on, data, wide } = e.detail;
                 // Eight more weeks on every graph: give the graph column the room (the
                 // charts follow their box), and hand it back when switched off.
-                document.querySelectorAll('th.fv-chart-col').forEach(th => { th.style.width = on && data ? '45%' : '320px'; });
+                document.querySelectorAll('th.fv-chart-col').forEach(th => { th.style.width = wide ? '45%' : '320px'; });
                 if (!on || !data) { box.hidden = true; return; }
 
                 const onPage = new Set(Array.from(document.querySelectorAll('canvas[id^="chart_"]')).map(c => c.dataset.productId));

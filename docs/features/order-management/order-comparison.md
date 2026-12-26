@@ -169,6 +169,34 @@ so a product since removed from the till still shows).
 - The toggle skips `borderDash` when it shifts per-point arrays: a dash pattern `[6, 4]` is as long
   as the labels on a two-week chart, which is the usual F&V period.
 
+### Date range sales
+
+Beside the Christmas button, **📅 Date range** opens a small panel (From, To, **Show**, **Clear**)
+and plots the weekly sales of any dates picked on the same charts, in teal, with its own totals
+line under each product (`📅 3 Jun – 28 Jun 2026: 12 + ☕ 3`, or `no sales …`). It is on all three
+pages that have the Christmas button and works with it or alone; with both on, the blocks sit in
+time order. Unlike Christmas it is **not remembered**: it lasts for the page view.
+
+- **Whole weeks**: the Monday-started weeks overlapping the dates (3–28 June 2026 plots the weeks
+  of 1, 8, 15 and 22 June), at most `SalesRangeService::MAX_WEEKS` (26). The label and totals name
+  the dates as picked.
+- Data: `GET /orders/{order}/range-sales?from=&to=` (`OrderController::rangeSales()`) and
+  `GET /fruit-veg/orders/range-sales?from=&to=` (`FruitVegController::orderRangeSales()`), both
+  validated by `SalesRangeRequest` and served by `App\Services\SalesRangeService` from
+  `sales_daily_summary` (one query, bucketed into weeks in PHP). Payload:
+  `period: {from, to, label, weeks}` and `products` as `{product_id: [units per week]}`; the order
+  endpoint adds `internal` (coffee, kitchen) as for Christmas, the F&V one does not.
+- Markup: the same component, `<x-christmas-sales-toggle :urls="[...]" :range-urls="[...]" />`.
+  Its script treats each Christmas year and the picked range as a *period* (a block of weeks, a
+  colour, a way to read a product's values) and plots whichever are on. Every series it adds
+  carries `$extraPeriod: true` and `$icon`; the tooltip callbacks on the review table and the F&V
+  review test that flag, not the label. `chart.$christmasShift` and `chart.$christmasWeekStarts`
+  cover all prepended columns, so pressing a range week on the F&V chart opens that week too.
+- The document event `christmas-sales:change` still carries Christmas-only `on` and `data`, plus
+  `wide` (true when anything is plotted), which the F&V page uses for its graph column width.
+- Not there: an F&V "sold in this range, not on the page" table, and extra sparkline width for
+  long ranges (the small comparison sparklines get tight past about ten weeks).
+
 The sales sparkline tooltip is an HTML element outside the canvas (Chart.js `tooltip.external`),
 because a tooltip drawn on a 112×32 canvas was cut off.
 

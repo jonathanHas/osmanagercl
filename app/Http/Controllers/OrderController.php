@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\SalesRangeRequest;
 use App\Models\Delivery;
 use App\Models\OrderItem;
 use App\Models\OrderSession;
@@ -15,6 +16,7 @@ use App\Repositories\SalesRepository;
 use App\Services\ChristmasSalesService;
 use App\Services\OrderService;
 use App\Services\SalesDataSyncService;
+use App\Services\SalesRangeService;
 use App\Services\SupplierService;
 use App\Support\SpecialOrderCategories;
 use Carbon\Carbon;
@@ -572,6 +574,18 @@ class OrderController extends Controller
         $productIds = $order->items()->pluck('product_id')->unique()->values()->all();
 
         return response()->json($christmasSales->weeklyFor($productIds));
+    }
+
+    /**
+     * Weekly units each product of this order sold over a date range the buyer picks.
+     *
+     * Fetched by the "Date range" control beside the Christmas sales toggle.
+     */
+    public function rangeSales(SalesRangeRequest $request, OrderSession $order, SalesRangeService $rangeSales): JsonResponse
+    {
+        $productIds = $order->items()->pluck('product_id')->unique()->values()->all();
+
+        return response()->json($rangeSales->weeklyFor($productIds, $request->from(), $request->to()));
     }
 
     /**

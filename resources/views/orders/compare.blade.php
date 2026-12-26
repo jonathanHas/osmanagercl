@@ -73,7 +73,7 @@
                 {{ __('Compare Orders') }}
             </h2>
             <div class="flex items-center gap-2">
-                <x-christmas-sales-toggle :urls="[route('orders.christmas-sales', $orderA), route('orders.christmas-sales', $orderB)]" />
+                <x-christmas-sales-toggle :urls="[route('orders.christmas-sales', $orderA), route('orders.christmas-sales', $orderB)]" :range-urls="[route('orders.range-sales', $orderA), route('orders.range-sales', $orderB)]" />
                 <a href="{{ route('orders.index') }}"
                    class="inline-flex items-center rounded bg-gray-200 px-4 py-2 text-sm font-bold text-gray-700 hover:bg-gray-300">
                     Back to Orders

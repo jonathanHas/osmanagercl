@@ -157,7 +157,7 @@ For a complete list of all features with detailed descriptions, see **[Features 
 
 **Order Management**
 - Order Generation (sales-driven suggestions, coverage windows, category overrides)
-- Order Comparison & Difference Orders (compare two orders, order the gap between them, or pick lines from both into a new draft; opt-in 🎄 Christmas sales line here and on order review)
+- Order Comparison & Difference Orders (compare two orders, order the gap between them, or pick lines from both into a new draft; opt-in 🎄 Christmas sales line and 📅 date range sales here and on order review)
 - Christmas Comparison (seasonal ordering against historical Christmas sales)
 - Order Review & Adjustment (inline editing, priority filtering, CSV export)
 

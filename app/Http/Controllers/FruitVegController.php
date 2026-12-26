@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\SalesRangeRequest;
 use App\Models\Category;
 use App\Models\Country;
 use App\Models\FruitVegGroup;
@@ -20,6 +21,7 @@ use App\Services\FruitVegPriceService;
 use App\Services\FruitVegSalesService;
 use App\Services\ProductThumbnailService;
 use App\Services\SalesDataSyncService;
+use App\Services\SalesRangeService;
 use App\Services\TillVisibilityService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -1527,6 +1529,16 @@ class FruitVegController extends Controller
         $payload['details'] = $christmasSales->describe(array_map('strval', array_keys($payload['products'])));
 
         return response()->json($payload);
+    }
+
+    /**
+     * Weekly units every F&V product sold over a date range the buyer picks.
+     *
+     * Fetched by the "Date range" control on the F&V order review.
+     */
+    public function orderRangeSales(SalesRangeRequest $request, SalesRangeService $rangeSales): JsonResponse
+    {
+        return response()->json($rangeSales->weeklyForCategories(['SUB1', 'SUB2', 'SUB3'], $request->from(), $request->to()));
     }
 
     /**

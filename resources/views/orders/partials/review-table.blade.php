@@ -2654,12 +2654,12 @@
                                 displayColors: false,
                                 callbacks: {
                                     label: function(context) {
-                                        // Series the Christmas sales toggle appends (christmas-sales-toggle component).
-                                        if (String(context.dataset.label || '').startsWith('Christmas ')) {
+                                        // Series the Christmas sales / date range toggle appends (christmas-sales-toggle component).
+                                        if (context.dataset.$extraPeriod) {
                                             if (context.parsed.y === null || Number.isNaN(context.parsed.y)) {
                                                 return null;
                                             }
-                                            return `🎄 ${context.dataset.label} · ${context.parsed.y.toFixed(1)} units`;
+                                            return `${context.dataset.$icon || '🎄'} ${context.dataset.label} · ${context.parsed.y.toFixed(1)} units`;
                                         }
                                         if (context.dataset.label === 'Average weekly') {
                                             if (Number.isNaN(context.parsed.y)) {

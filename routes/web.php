@@ -618,6 +618,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/orders', [FruitVegController::class, 'generateOrder'])->name('orders.generate');
             Route::post('/orders/generate-stream', [FruitVegController::class, 'generateOrderWithProgress'])->name('orders.generate-stream');
             Route::get('/orders/christmas-sales', [FruitVegController::class, 'orderChristmasSales'])->name('orders.christmas-sales');
+            Route::get('/orders/range-sales', [FruitVegController::class, 'orderRangeSales'])->name('orders.range-sales');
             // Hand-made product groups ("Apples") totalled on the order review
             Route::post('/orders/groups', [FruitVegGroupController::class, 'store'])->name('orders.groups.store');
             Route::post('/orders/groups/remove', [FruitVegGroupController::class, 'remove'])->name('orders.groups.remove');
@@ -860,6 +861,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/orders/{order}/product-search', [OrderController::class, 'searchProducts'])->name('orders.product-search');
         Route::get('/orders/{order}/dormant-products', [OrderController::class, 'dormantProducts'])->name('orders.dormant-products');
         Route::get('/orders/{order}/christmas-sales', [OrderController::class, 'christmasSales'])->name('orders.christmas-sales');
+        Route::get('/orders/{order}/range-sales', [OrderController::class, 'rangeSales'])->name('orders.range-sales');
         Route::post('/orders/{order}/add-product', [OrderController::class, 'addProduct'])->name('orders.add-product');
         Route::patch('/order-items/{orderItem}/quantity', [OrderController::class, 'updateQuantity'])->name('order-items.update-quantity');
         Route::patch('/order-items/{orderItem}/cases', [OrderController::class, 'updateCaseQuantity'])->name('order-items.update-cases');

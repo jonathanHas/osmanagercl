@@ -564,6 +564,7 @@ Compare two orders side by side, then turn the gap between them into a new draft
   - **Guarded**: Blocked for orders from different suppliers (an order belongs to one supplier) and when there is no shortfall in that direction
 - **Pick Lines from Both** (NEW! 2026-12-02): A checkbox on every row (A-or-B on changed rows); a sticky bar creates one draft from the picked lines, each at the quantity of the order it came from
 - **Christmas Sales on Request** (NEW! 2026-12-02): A 🎄 button here and on the order review page plots the last two Christmases' weekly sales to the left of the recent weeks on every product chart (gap and colour per year) with totals under the product; off by default, remembered per browser. Also on the F&V order review (`/fruit-veg/orders`, 2026-12-17), where it adds a list of what sold at Christmas but not in the chosen period
+- **Date Range Sales** (NEW! 2026-12-26): A 📅 Date range button beside it plots the weekly sales of any dates picked (whole weeks, up to 26) on the same charts in teal, with a totals line; alone or together with Christmas; not remembered. Served by `SalesRangeService`.
 - **Trimming Workflow**: Generate a large order, generate a smaller one, compare, then place the remainder as its own order
 
 📖 [Order Comparison Documentation](./features/order-management/order-comparison.md)
